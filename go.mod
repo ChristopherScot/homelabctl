@@ -6,7 +6,7 @@ require (
 	// Also the version every scaffolded service's //go:generate pins,
 	// stated again as OapiGenVersion in internal/runtime. Move both;
 	// TestTheGeneratorPinAgreesWithGoMod fails if you move one.
-	github.com/ChristopherScot/oapi-gen v0.1.2
+	github.com/ChristopherScot/oapi-gen v0.1.4
 	github.com/hashicorp/vault-client-go v0.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
