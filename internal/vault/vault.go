@@ -133,18 +133,6 @@ func (c *Client) WriteRole(ctx context.Context, name string, r Role) error {
 	return nil
 }
 
-// ReadPolicy returns an ACL policy document, or ErrNotFound.
-func (c *Client) ReadPolicy(ctx context.Context, name string) (string, error) {
-	resp, err := c.api.System.PoliciesReadAclPolicy(ctx, name)
-	if err != nil {
-		if isNotFound(err) {
-			return "", fmt.Errorf("policy %s: %w", name, ErrNotFound)
-		}
-		return "", fmt.Errorf("reading policy %s: %w", name, err)
-	}
-	return resp.Data.Policy, nil
-}
-
 // WritePolicy creates or replaces an ACL policy.
 func (c *Client) WritePolicy(ctx context.Context, name, document string) error {
 	_, err := c.api.System.PoliciesWriteAclPolicy(ctx, name,
