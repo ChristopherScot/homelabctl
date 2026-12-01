@@ -181,7 +181,7 @@ func otherDeployments(namespace, except string) []string {
 		return nil
 	}
 	var names []string
-	for _, n := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for n := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
 		if n != "" && n != except {
 			names = append(names, n)
 		}

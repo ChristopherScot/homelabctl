@@ -159,7 +159,7 @@ func unrenderedFiles(dir string, outs []render.Output) []string {
 func normalise(s string) string {
 	s = maskImage(s)
 	var keep []string
-	for _, line := range strings.Split(s, "\n") {
+	for line := range strings.SplitSeq(s, "\n") {
 		t := strings.TrimSpace(line)
 		if t == "" || strings.HasPrefix(t, "#") {
 			continue

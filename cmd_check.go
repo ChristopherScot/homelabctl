@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -117,11 +118,9 @@ func checkESOVersion(add func(string, ...any)) {
 	// Field-wise, not Contains: "external-secrets.io/v1" is a prefix of
 	// "external-secrets.io/v1beta1", so a substring test reports a match
 	// for a version the cluster does not serve.
-	for _, line := range strings.Split(string(out), "\n") {
-		for _, f := range strings.Fields(line) {
-			if f == render.ESOAPIVersion {
-				return
-			}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if slices.Contains(strings.Fields(line), render.ESOAPIVersion) {
+			return
 		}
 	}
 	add("the cluster does not serve %s, which every rendered ExternalSecret declares.\n"+
