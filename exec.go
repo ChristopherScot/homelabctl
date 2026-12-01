@@ -91,8 +91,7 @@ func runIn(what, dir string, argv ...string) error {
 // are frequently several lines and folding them inline makes both
 // unreadable.
 func withStderr(what string, err error) error {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		if msg := strings.TrimSpace(string(ee.Stderr)); msg != "" {
 			return fmt.Errorf("%s: %w\n%s", what, err, msg)
 		}
