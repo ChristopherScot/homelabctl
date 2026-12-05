@@ -240,7 +240,7 @@ func PatchedKinds(outs []Output) []string {
 // YAML do so where it is generated or patched.
 func documentKinds(body string) []string {
 	var kinds []string
-	for _, doc := range strings.Split(body, "\n---\n") {
+	for doc := range strings.SplitSeq(body, "\n---\n") {
 		var node map[string]any
 		if yaml.Unmarshal([]byte(doc), &node) != nil {
 			continue

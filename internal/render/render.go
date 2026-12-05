@@ -59,6 +59,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -697,9 +698,7 @@ imagePullPolicy: IfNotPresent
 	if c.MinVersion != "" && c.MinVersion != config.DefaultMinVersion {
 		env["MIN_VERSION"] = config.EnvLiteral(c.MinVersion)
 	}
-	for k, v := range c.Env {
-		env[k] = v
-	}
+	maps.Copy(env, c.Env)
 	// PORT leads, then the rest sorted. Sorting it in with the others
 	// would reorder every already-rendered manifest, so the first diff
 	// after this change would be churn in every service at once.
@@ -832,7 +831,7 @@ func indentBlock(s, pad string) string {
 		return ""
 	}
 	var b strings.Builder
-	for _, line := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(s, "\n"), "\n") {
 		if strings.TrimSpace(line) == "" {
 			b.WriteString("\n")
 			continue
