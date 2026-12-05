@@ -871,6 +871,24 @@ func (c Config) Validate() error {
 	var errs []string
 	add := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
 
+	c.validateIdentity(add)
+	c.validateKind(add)
+	c.validateRuntime(add)
+	if c.Secrets != nil {
+		c.Secrets.validate(add)
+	}
+	if c.Ingress != nil {
+		c.Ingress.validate(add)
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("invalid config:\n  - %s", strings.Join(errs, "\n  - "))
+	}
+	return nil
+}
+
+type addProblem func(format string, args ...any)
+
+func (c Config) validateIdentity(add addProblem) {
 	if c.Name == "" {
 		add("name is required")
 	} else if !nameRE.MatchString(c.Name) {
@@ -882,19 +900,27 @@ func (c Config) Validate() error {
 	if c.Replicas < 0 {
 		add("replicas cannot be negative; got %d", c.Replicas)
 	}
+}
+
+func (c Config) validateKind(add addProblem) {
 	if c.Kind != "" && !validKinds[c.Kind] {
 		add("kind %q is not one of: service, cronjob", c.Kind)
 	}
-	if c.IsCronJob() {
-		if c.Schedule == "" {
-			add("schedule is required for kind: cronjob")
+	if !c.IsCronJob() {
+		if c.Schedule != "" {
+			add("schedule is only meaningful for kind: cronjob")
 		}
-		if c.Ingress != nil {
-			add("kind: cronjob cannot have an ingress; a job that exits serves no traffic")
-		}
-	} else if c.Schedule != "" {
-		add("schedule is only meaningful for kind: cronjob")
+		return
 	}
+	if c.Schedule == "" {
+		add("schedule is required for kind: cronjob")
+	}
+	if c.Ingress != nil {
+		add("kind: cronjob cannot have an ingress; a job that exits serves no traffic")
+	}
+}
+
+func (c Config) validateRuntime(add addProblem) {
 	if c.Runtime == "" {
 		add("runtime is required; see `homelabctl init --help` for the registered runtimes")
 	}
@@ -908,122 +934,133 @@ func (c Config) Validate() error {
 	if c.MinVersion != "" && semver.Canonical(c.MinVersion) != c.MinVersion {
 		add("minVersion %q is not a full semantic version; write all three parts with the leading v, as `v0.3.0`", c.MinVersion)
 	}
-	if c.Secrets != nil {
-		if c.Secrets.VaultPath == "" {
-			add("secrets.vaultPath is required when secrets is set")
-		}
-		if len(c.Secrets.Keys) == 0 {
-			add("secrets.keys must list at least one key")
-		}
-		// The path is interpolated straight into a Vault policy, so a
-		// wildcard here grants read on every secret in the KV mount -
-		// which is the cluster-wide role this convention replaced.
-		//
-		// Not required to equal the service name: a service that fronts
-		// another legitimately reads its secret, as the shlink
-		// redirector reads shlink's API key. What is refused is a path
-		// that names no single literal secret.
-		if bad := vaultPathProblem(c.Secrets.VaultPath); bad != "" {
-			add("secrets.vaultPath %q %s - it is used verbatim as both a Vault "+
-				"policy path and the key ESO fetches, so it must name one "+
-				"literal path",
-				c.Secrets.VaultPath, bad)
-		}
-		seenEnv := map[string]bool{}
-		for i, k := range c.Secrets.Keys {
-			switch {
-			case k.Env == "":
-				add("secrets.keys[%d] has no environment variable name", i)
-			case seenEnv[k.Env]:
-				add("secrets.keys sets %s twice", k.Env)
-			}
-			seenEnv[k.Env] = true
+}
 
-			// A reference ending in / names a path and no property, and
-			// one that is only a property name of "" came from a value
-			// like "some/path/". Both render an ExternalSecret that
-			// applies cleanly and never syncs.
-			if k.Property == "" {
-				add("secrets.keys %s names no property", k.Env)
-			}
-			// A per-key path goes into the same Vault policy as
-			// vaultPath, so it needs the same guard: without this, the
-			// wildcard refused above is allowed straight back in one
-			// line further down.
-			if k.Path != "" {
-				if bad := vaultPathProblem(k.Path); bad != "" {
-					add("secrets.keys %s reads from %q, which %s - it is used verbatim "+
-						"as both a Vault policy path and the key ESO fetches, so it "+
-						"must name one literal path",
-						k.Env, k.Path, bad)
-				}
-			}
+func (s Secrets) validate(add addProblem) {
+	if s.VaultPath == "" {
+		add("secrets.vaultPath is required when secrets is set")
+	}
+	if len(s.Keys) == 0 {
+		add("secrets.keys must list at least one key")
+	}
+	// The path is interpolated straight into a Vault policy, so a
+	// wildcard here grants read on every secret in the KV mount -
+	// which is the cluster-wide role this convention replaced.
+	//
+	// Not required to equal the service name: a service that fronts
+	// another legitimately reads its secret, as the shlink
+	// redirector reads shlink's API key. What is refused is a path
+	// that names no single literal secret.
+	if bad := vaultPathProblem(s.VaultPath); bad != "" {
+		add("secrets.vaultPath %q %s - it is used verbatim as both a Vault "+
+			"policy path and the key ESO fetches, so it must name one "+
+			"literal path",
+			s.VaultPath, bad)
+	}
+	seenEnv := map[string]bool{}
+	for i, k := range s.Keys {
+		k.validate(i, seenEnv[k.Env], add)
+		seenEnv[k.Env] = true
+	}
+}
+
+func (k SecretKey) validate(i int, envSeen bool, add addProblem) {
+	switch {
+	case k.Env == "":
+		add("secrets.keys[%d] has no environment variable name", i)
+	case envSeen:
+		add("secrets.keys sets %s twice", k.Env)
+	}
+
+	// A reference ending in / names a path and no property, and
+	// one that is only a property name of "" came from a value
+	// like "some/path/". Both render an ExternalSecret that
+	// applies cleanly and never syncs.
+	if k.Property == "" {
+		add("secrets.keys %s names no property", k.Env)
+	}
+	// A per-key path goes into the same Vault policy as
+	// vaultPath, so it needs the same guard: without this, the
+	// wildcard refused above is allowed straight back in one
+	// line further down.
+	if k.Path == "" {
+		return
+	}
+	if bad := vaultPathProblem(k.Path); bad != "" {
+		add("secrets.keys %s reads from %q, which %s - it is used verbatim "+
+			"as both a Vault policy path and the key ESO fetches, so it "+
+			"must name one literal path",
+			k.Env, k.Path, bad)
+	}
+}
+
+func (in Ingress) validate(add addProblem) {
+	if len(in.Hosts) == 0 {
+		add("ingress.hosts must list at least one hostname")
+	}
+	validateIngressPath(in.Path, add)
+	in.validateHosts(add)
+}
+
+func validateIngressPath(p string, add addProblem) {
+	if p == "" {
+		return
+	}
+	// A prefix that does not start with / is not a path, and a
+	// trailing slash makes the rewrite emit a doubled one. Both
+	// produce an Ingress nginx accepts and routes wrongly, which
+	// is the kind of failure that looks like the service.
+	switch {
+	case !strings.HasPrefix(p, "/"):
+		add("ingress.path %q must start with /", p)
+	case p != "/" && strings.HasSuffix(p, "/"):
+		add("ingress.path %q must not end with / (use %q)", p, strings.TrimRight(p, "/"))
+	case strings.Contains(p, "//"):
+		add("ingress.path %q has an empty segment", p)
+	}
+}
+
+func (in Ingress) validateHosts(add addProblem) {
+	seen := map[string]bool{}
+	certified := 0
+	for i, h := range in.Hosts {
+		switch {
+		case h.Name == "":
+			add("ingress.hosts[%d] has no name", i)
+		case seen[h.Name]:
+			add("ingress.hosts lists %q twice", h.Name)
+		}
+		seen[h.Name] = true
+		if h.TLS {
+			certified++
+		}
+		// The one combination that is not a preference but a
+		// mistake. cert-manager would accept it and retry an order no
+		// CA can ever complete, while the manifests apply cleanly and
+		// Argo reports Synced - and a stuck order burns Let's
+		// Encrypt rate limits for the whole registered domain, which
+		// breaks renewals for unrelated services.
+		if h.TLS && !Certifiable(h.Name) {
+			add("ingress.hosts[%d]: %q asks for tls, but no public CA will issue for it - "+
+				"a single-label name or a private suffix cannot be validated", i, h.Name)
 		}
 	}
-	if c.Ingress != nil {
-		if len(c.Ingress.Hosts) == 0 {
-			add("ingress.hosts must list at least one hostname")
-		}
-		if p := c.Ingress.Path; p != "" {
-			// A prefix that does not start with / is not a path, and a
-			// trailing slash makes the rewrite emit a doubled one. Both
-			// produce an Ingress nginx accepts and routes wrongly, which
-			// is the kind of failure that looks like the service.
-			switch {
-			case !strings.HasPrefix(p, "/"):
-				add("ingress.path %q must start with /", p)
-			case p != "/" && strings.HasSuffix(p, "/"):
-				add("ingress.path %q must not end with / (use %q)", p, strings.TrimRight(p, "/"))
-			case strings.Contains(p, "//"):
-				add("ingress.path %q has an empty segment", p)
-			}
-		}
-		seen := map[string]bool{}
-		certified := 0
-		for i, h := range c.Ingress.Hosts {
-			switch {
-			case h.Name == "":
-				add("ingress.hosts[%d] has no name", i)
-			case seen[h.Name]:
-				add("ingress.hosts lists %q twice", h.Name)
-			}
-			seen[h.Name] = true
-			if h.TLS {
-				certified++
-			}
-			// The one combination that is not a preference but a
-			// mistake. cert-manager would accept it and retry an order no
-			// CA can ever complete, while the manifests apply cleanly and
-			// Argo reports Synced - and a stuck order burns Let's
-			// Encrypt rate limits for the whole registered domain, which
-			// breaks renewals for unrelated services.
-			if h.TLS && !Certifiable(h.Name) {
-				add("ingress.hosts[%d]: %q asks for tls, but no public CA will issue for it - "+
-					"a single-label name or a private suffix cannot be validated", i, h.Name)
-			}
-		}
-		if len(c.Ingress.Hosts) > 0 && certified == 0 {
-			add("ingress.hosts has no name that can get a certificate, so the service would be plain HTTP only; " +
-				"add an externally-resolvable hostname, or drop the ingress")
-		}
-		// Authelia is LAN-only; pairing it with a public host produces an
-		// endpoint that dead-ends off-network, which is invisible until
-		// someone tries it from cellular.
-		if c.Ingress.Authelia {
-			// Per host, for the same reason public is: a service can
-			// have a LAN name behind Authelia and a public name that
-			// cannot be, and the old whole-Ingress check could not
-			// express that. It names the offending host now rather
-			// than rejecting the pairing wholesale.
-			for _, h := range c.Ingress.Hosts {
-				if h.IsPublic(c.Ingress.Public) {
-					add("ingress.authelia cannot cover %s, which is public: the auth host resolves on the LAN only, so off-LAN requests would dead-end", h.Name)
-				}
-			}
+	if len(in.Hosts) > 0 && certified == 0 {
+		add("ingress.hosts has no name that can get a certificate, so the service would be plain HTTP only; " +
+			"add an externally-resolvable hostname, or drop the ingress")
+	}
+	// Authelia is LAN-only; pairing it with a public host produces an
+	// endpoint that dead-ends off-network, which is invisible until
+	// someone tries it from cellular. Per host, for the same reason
+	// public is: a service can have a LAN name behind Authelia and a
+	// public name that cannot be. It names the offending host rather
+	// than rejecting the pairing wholesale.
+	if !in.Authelia {
+		return
+	}
+	for _, h := range in.Hosts {
+		if h.IsPublic(in.Public) {
+			add("ingress.authelia cannot cover %s, which is public: the auth host resolves on the LAN only, so off-LAN requests would dead-end", h.Name)
 		}
 	}
-	if len(errs) > 0 {
-		return fmt.Errorf("invalid config:\n  - %s", strings.Join(errs, "\n  - "))
-	}
-	return nil
 }
