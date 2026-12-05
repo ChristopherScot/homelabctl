@@ -827,238 +827,199 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 	params := artifactParams(c, o.owner, o.parentRepo)
 	a := r.Artifacts(params)
 
-	// What --overwrite may name: the files init hands over and never
-	// rewrites. Not everything it writes - api/ and clients/ are regen's,
-	// openapi.yml and config.yaml are sources, go.mod and go.sum are the
-	// toolchain's, and deploy/ is render's. Computed before anything is
-	// written, so a bad name fails before the first file lands.
-	// Rendered here rather than beside the write, so the allowlist can
-	// name them: --overwrite has to know every path init produces before
-	// it writes the first one.
-	// What the deploy plane owns, NAMED rather than rendered.
-	//
-	// --overwrite needs the inventory, not the bodies. Rendering to get
-	// it meant calling render.All with a zero Source, which has no git
-	// remote and no manifest contents: it wrote an argocd.json missing
-	// repoURL and manifestPath, and failed outright on any config
-	// carrying manifests:. render.Files answers the question that was
-	// actually being asked.
-	var manifestPaths []string
-	if a.Deployable {
-		manifestPaths = render.Files(c)
+	if err := checkOverwrite(o.overwrite, scaffolded(o, c, a)); err != nil {
+		return err
 	}
 
-	scaffolding := map[string]bool{}
+	s := &scaffold{o: o, dir: dir}
+	if err := s.writeAll(c, a); err != nil {
+		return err
+	}
+
+	// A failed resolve is one line on stderr that the file lists would
+	// scroll away, so it is returned at the END, after them.
+	tidyErr := resolveDeps(o, r, params, dir)
+	s.report()
+	return tidyErr
+}
+
+// scaffolded is what --overwrite may name: the files init hands over and
+// never rewrites, computed before anything is written so a bad name
+// fails before the first file lands. render.Files names the deploy
+// plane rather than rendering it, which needs a Source it has not got.
+func scaffolded(o initOpts, c *config.Config, a runtime.Artifacts) map[string]bool {
+	set := map[string]bool{}
 	if a.Dockerfile != "" {
-		scaffolding["Dockerfile"] = true
+		set["Dockerfile"] = true
 	}
 	if a.Workflow != "" {
 		// Whichever path it lands at - a monorepo puts it at
-		// ../../.github/workflows/<name>.yaml, which is why this comes
-		// from the same helper setupLocal writes with rather than a
-		// literal a user would have to guess.
-		scaffolding[workflowPath(o)] = true
+		// ../../.github/workflows/<name>.yaml.
+		set[workflowPath(o)] = true
 	}
 	if a.PublishWorkflow != "" {
-		scaffolding[publishWorkflowPath(o)] = true
+		set[publishWorkflowPath(o)] = true
 	}
 	for _, f := range a.Files {
 		if overwritable(f.Path) {
-			scaffolding[f.Path] = true
+			set[f.Path] = true
 		}
 	}
-	for _, mp := range manifestPaths {
-		scaffolding[filepath.Join(DeployDirName, c.Name, mp)] = true
+	if a.Deployable {
+		for _, mp := range render.Files(c) {
+			set[filepath.Join(DeployDirName, c.Name, mp)] = true
+		}
 	}
-	if err := checkOverwrite(o.overwrite, scaffolding); err != nil {
-		return err
-	}
+	return set
+}
 
-	var written, skipped, overwritten []string
-	// Deferred to the end of the run; see where it is set.
-	var tidyErr error
+// scaffold writes the files init produces into dir and records what
+// became of each, for the lists printed at the end of the run.
+type scaffold struct {
+	o                             initOpts
+	dir                           string
+	written, skipped, overwritten []string
+}
 
-	put := func(path, body string) error {
-		full := filepath.Join(dir, path)
-		if _, err := os.Stat(full); err == nil && !derived(path) {
-			// Scaffolded files are handed over and never rewritten,
-			// which is what makes them editable - and also means a later
-			// template fix cannot reach a service that already exists.
-			// --overwrite is how one is pulled in, having read the diff.
-			//
-			// One source for what may be rewritten: the scaffolding set
-			// above, which checkOverwrite has already validated against.
-			// A second bool per call site meant the two could disagree,
-			// and they did - manifests were in the set and refused here.
-			if !o.overwrite[path] {
-				skipped = append(skipped, path)
-				return nil
-			}
-			// Show what is about to be lost, and get a yes for it.
-			//
-			// The comment above says --overwrite is used "having read the
-			// diff", but nothing printed one, so there was no diff to
-			// read: the file was replaced silently and whatever the
-			// service had added to it went with no record. pokedex-web
-			// lost `COPY ... dist/assets ./assets` to a Dockerfile regen
-			// that way and crashlooped 1805 times over a week, while the
-			// previous ReplicaSet kept serving and nothing paged.
-			//
-			// Identical content is not worth a prompt - it is a no-op, and
-			// the common case when a service has not diverged at all.
-			if cur, err := os.ReadFile(full); err == nil && string(cur) != body {
-				fmt.Printf("\noverwriting %s:\n", path)
-				printRawDiff(string(cur), body)
-				if err := confirmOverwrite(o, path); err != nil {
-					return err
-				}
-			}
-			overwritten = append(overwritten, path)
-			if err := writeFile(full, body); err != nil {
-				return err
-			}
-			return nil
-		}
-		// --overwrite names the files to rewrite, so a file that does
-		// not exist yet is not one of them. Writing it anyway made
-		// `--overwrite Dockerfile` create a .github/ in the service
-		// directory, where CI for a monorepo service does not live.
-		if len(o.overwrite) > 0 && !o.overwrite[path] {
-			skipped = append(skipped, path)
-			return nil
-		}
-		if err := writeFile(full, body); err != nil {
-			return err
-		}
-		written = append(written, path)
+// put writes one file unless something is already there.
+func (s *scaffold) put(path, body string) error {
+	full := filepath.Join(s.dir, path)
+	if _, err := os.Stat(full); err == nil && !derived(path) {
+		return s.replace(full, path, body)
+	}
+	// --overwrite names the files to rewrite, so a file that does not
+	// exist yet is not one of them.
+	if len(s.o.overwrite) > 0 && !s.o.overwrite[path] {
+		s.skipped = append(s.skipped, path)
 		return nil
 	}
+	if err := writeFile(full, body); err != nil {
+		return err
+	}
+	s.written = append(s.written, path)
+	return nil
+}
 
+// replace rewrites a file that is already on disk. Scaffolded files are
+// handed over and never rewritten, which is what makes them editable;
+// --overwrite is how one is pulled back in, having read the diff.
+func (s *scaffold) replace(full, path, body string) error {
+	if !s.o.overwrite[path] {
+		s.skipped = append(s.skipped, path)
+		return nil
+	}
+	if err := s.confirm(full, path, body); err != nil {
+		return err
+	}
+	s.overwritten = append(s.overwritten, path)
+	return writeFile(full, body)
+}
+
+// confirm shows what is about to be lost, and gets a yes for it. Without
+// a diff to read, a Dockerfile regen replaced hand-added lines silently.
+// Identical content is a no-op, and not worth a prompt.
+func (s *scaffold) confirm(full, path, body string) error {
+	if cur, err := os.ReadFile(full); err == nil && string(cur) != body {
+		fmt.Printf("\noverwriting %s:\n", path)
+		printRawDiff(string(cur), body)
+		return confirmOverwrite(s.o, path)
+	}
+	return nil
+}
+
+func (s *scaffold) writeAll(c *config.Config, a runtime.Artifacts) error {
 	for _, f := range a.Files {
-		if err := put(f.Path, f.Body); err != nil {
+		if err := s.put(f.Path, f.Body); err != nil {
 			return err
 		}
 	}
-	// Nothing here asks what kind of runtime this is - a CLI simply has no
-	// Dockerfile and is not Deployable.
 	if a.Dockerfile != "" {
-		if err := put("Dockerfile", a.Dockerfile); err != nil {
+		if err := s.put("Dockerfile", a.Dockerfile); err != nil {
 			return err
 		}
 	}
 	if a.Deployable {
-		if err := put("config.yaml", configYAML(c)); err != nil {
+		if err := s.writeDeploy(c); err != nil {
 			return err
-		}
-		// Overwritten rather than skipped, unlike everything else here.
-		// It is not this service's content: it is a copy of a constant
-		// in the binary, identical in every repo, that exists only so an
-		// editor can resolve the `$schema=` line and offer completion.
-		// Nobody edits it, and a stale copy silently validates against a
-		// schema the tool stopped using - so the tool keeps it current.
-		if err := config.WriteSchema(dir); err != nil {
-			return err
-		}
-		// Rendered HERE rather than from the inventory above, and with a
-		// real Source.
-		//
-		// setupRemote has already run (see run()), so the tree is a
-		// clone with a remote and gitSource resolves - which is what
-		// makes argocd.json carry repoURL and manifestPath. Rendering
-		// with a zero Source wrote a file that `render --register` then
-		// refuses as "no git remote yet".
-		//
-		// Deferred to here so a failure lands after the scaffolding
-		// checks rather than before them.
-		cfgPath := filepath.Join(dir, "config.yaml")
-		src, err := withManifests(gitSource(cfgPath), c, cfgPath)
-		if err != nil {
-			return err
-		}
-		manifests, err := render.All(c, src)
-		if err != nil {
-			return err
-		}
-		// Manifests are generated rather than copied, so they reflect
-		// current conventions instead of whatever the template looked like
-		// the day the service was created. `render` regenerates them later
-		// with this same function.
-		for _, out := range manifests {
-			// deploy/<name>/, matching `render --out deploy`. Writing
-			// them flat meant the first render moved every file, and it
-			// forced the next-steps text to describe a rename: "copy
-			// deploy/*.yaml into the homelab repo AS <name>/". Nested,
-			// the copy is `cp -r` and the directory already has the name
-			// the app occupies in that repo.
-			if err := put(filepath.Join(DeployDirName, c.Name, out.Path), out.Body); err != nil {
-				return err
-			}
 		}
 	}
-	wfPath := workflowPath(o)
-	if err := put(wfPath, a.Workflow); err != nil {
+	if err := s.put(workflowPath(s.o), a.Workflow); err != nil {
 		return err
 	}
-
-	// The publish workflow, if this runtime generates anything to
-	// publish. Byte-identical in every repo - it carries no service name
-	// and no template variables, and discovers clients by looking for
-	// clients/ts/package.json - so writing it for the second service in
-	// a monorepo is a no-op rather than a conflict, and adding a third
-	// service never requires editing it.
+	// Byte-identical in every repo, and it discovers clients by looking
+	// for clients/ts/package.json, so a second service is a no-op.
 	if a.PublishWorkflow != "" {
-		if err := put(publishWorkflowPath(o), a.PublishWorkflow); err != nil {
+		if err := s.put(publishWorkflowPath(s.o), a.PublishWorkflow); err != nil {
 			return err
 		}
 	}
+	return nil
+}
 
-	// Resolve dependencies so the scaffold builds immediately. Without a
-	// go.sum, Go refuses to build at all - it will not fetch on demand -
-	// so a template that declares any dependency is dead on arrival.
-	if o.skipTidy {
-		// nothing to resolve
-		// Generate first - a lockfile cannot resolve an import that does
-		// not exist yet - then upgrade, then lock what that settled on.
-	} else if err := run(dir, r.Generate(params), r.Upgrade(), r.Lock(params)); err != nil {
-		err = fmt.Errorf("%w: %w", errDepsUnresolved, err)
-		// Recorded, not just warned about.
-		//
-		// This is one line on stderr, and the "created:" list plus the
-		// next-steps text print after it - so the failure scrolls away
-		// and the run reads as a success. Without a go.sum Go refuses to
-		// build at all, so the scaffold is dead on arrival: the first
-		// thing the user does is the thing that fails, with no hint that
-		// init already knew.
-		//
-		// Still not fatal. The files are on disk and running again
-		// resolves them; exiting non-zero here would leave a scaffold
-		// the user cannot tell the state of. It is reported at the END
-		// instead, after the file lists, where it is the last thing on
-		// screen.
-		tidyErr = err
+// writeDeploy writes a deployable service's config and its manifests.
+func (s *scaffold) writeDeploy(c *config.Config) error {
+	if err := s.put("config.yaml", configYAML(c)); err != nil {
+		return err
 	}
+	// Overwritten rather than skipped, unlike everything else here: it
+	// is a copy of a constant in the binary that nobody edits.
+	if err := config.WriteSchema(s.dir); err != nil {
+		return err
+	}
+	// Rendered here with a real Source: setupRemote has already run, so
+	// gitSource resolves and argocd.json carries repoURL.
+	cfgPath := filepath.Join(s.dir, "config.yaml")
+	src, err := withManifests(gitSource(cfgPath), c, cfgPath)
+	if err != nil {
+		return err
+	}
+	manifests, err := render.All(c, src)
+	if err != nil {
+		return err
+	}
+	// deploy/<name>/, matching `render --out deploy`, so the copy into
+	// the GitOps repo is a `cp -r` rather than a rename.
+	for _, out := range manifests {
+		if err := s.put(filepath.Join(DeployDirName, c.Name, out.Path), out.Body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-	if len(overwritten) > 0 {
+func (s *scaffold) report() {
+	if len(s.overwritten) > 0 {
 		fmt.Println()
 		fmt.Println("overwritten:")
-		for _, p := range overwritten {
+		for _, p := range s.overwritten {
 			fmt.Println(" ", p)
 		}
 	}
 
 	fmt.Println()
 	fmt.Println("created:")
-	for _, p := range written {
-		fmt.Println("  " + filepath.Join(dir, p))
+	for _, p := range s.written {
+		fmt.Println("  " + filepath.Join(s.dir, p))
 	}
-	if len(skipped) > 0 {
+	if len(s.skipped) > 0 {
 		fmt.Println("kept (already existed):")
-		for _, p := range skipped {
-			fmt.Println("  " + filepath.Join(dir, p))
+		for _, p := range s.skipped {
+			fmt.Println("  " + filepath.Join(s.dir, p))
 		}
 	}
+}
 
-	return tidyErr
+// resolveDeps resolves dependencies so the scaffold builds immediately:
+// without a go.sum Go refuses to build at all. Generate, then upgrade,
+// then lock. A failure is recorded rather than fatal.
+func resolveDeps(o initOpts, r runtime.Runtime, params runtime.Params, dir string) error {
+	if o.skipTidy {
+		return nil
+	}
+	if err := run(dir, r.Generate(params), r.Upgrade(), r.Lock(params)); err != nil {
+		return fmt.Errorf("%w: %w", errDepsUnresolved, err)
+	}
+	return nil
 }
 
 // errDepsUnresolved marks a scaffold that was written but whose
