@@ -299,8 +299,8 @@ func (k *SecretKey) UnmarshalYAML(value *yaml.Node) error {
 	}
 	for env, ref := range m {
 		k.Env = env
-		if i := strings.LastIndex(ref, "/"); i >= 0 {
-			k.Path, k.Property = ref[:i], ref[i+1:]
+		if path, property, ok := strings.CutLast(ref, "/"); ok {
+			k.Path, k.Property = path, property
 		} else {
 			k.Property = ref
 		}
@@ -568,11 +568,11 @@ func vaultPathProblem(path string) string {
 // names that can NEVER work, so the list stays short and justifiable
 // rather than trying to predict reachability.
 func Certifiable(host string) bool {
-	i := strings.LastIndex(host, ".")
-	if i < 0 {
+	_, tld, ok := strings.CutLast(host, ".")
+	if !ok {
 		return false // a single label is not a domain
 	}
-	switch strings.ToLower(host[i+1:]) {
+	switch strings.ToLower(tld) {
 	case "test", "example", "invalid", "localhost", // RFC 6761
 		"local",    // RFC 6762, mDNS
 		"internal", // ICANN-reserved for private use, 2024
