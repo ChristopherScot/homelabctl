@@ -1,6 +1,7 @@
 # {{ .Name }}
 #
-# Include Makefile.local for service-specific setup; it survives regenerate.
+# homelabctl wrote this once, at init. This runtime has no config.yaml,
+# so nothing regenerates it: edit it directly.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -12,7 +13,6 @@ help:
 	@echo "  make build      compile"
 	@echo "  make test       NewClient guard, vet and tests (what CI runs)"
 	@echo "  make run        run it (make run ARGS='--help')"
-	@echo "  make regen      regenerate code derived from the spec"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
 	@$(MAKE) --no-print-directory help-local 2>/dev/null || true
@@ -54,15 +54,12 @@ test:
 run:
 	go run . $(ARGS)
 
-.PHONY: regen
-regen:
-	@command -v homelabctl >/dev/null || { \
-		echo "homelabctl not found - https://github.com/ChristopherScot/homelabctl"; exit 1; }
-	@homelabctl regen
-
 .PHONY: clean
 clean:
 	go clean
 	rm -f {{ .BinaryName }}
 
+# Optional: a Makefile.local beside this file adds targets of your own;
+# define help-local there to list them in `make help`. homelabctl never
+# writes it, so it survives `homelabctl init --overwrite Makefile`.
 -include Makefile.local

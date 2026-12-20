@@ -1,6 +1,7 @@
 # {{ .Name }}
 #
-# Include Makefile.local for service-specific setup; it survives regenerate.
+# homelabctl wrote this once, at init. This runtime has no config.yaml,
+# so nothing regenerates it: edit it directly.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -14,7 +15,6 @@ help:
 	@echo "  make run        run it in a window"
 	@echo "  make apk        build an installable Android APK"
 	@echo "  make apk-check  check the tools make apk needs, except the NDK"
-	@echo "  make regen      regenerate code derived from the spec"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
 	@$(MAKE) --no-print-directory help-local 2>/dev/null || true
@@ -156,15 +156,12 @@ apk-check: apk-tools
 	@command -v gogio >/dev/null && echo "gogio present" || echo "gogio missing (make apk installs it)"
 	@echo "tools OK (gogio checks the NDK itself)"
 
-.PHONY: regen
-regen:
-	@command -v homelabctl >/dev/null || { \
-		echo "homelabctl not found - https://github.com/ChristopherScot/homelabctl"; exit 1; }
-	@homelabctl regen
-
 .PHONY: clean
 clean:
 	go clean
 	rm -f {{ .BinaryName }} {{ .Name }}.apk
 
+# Optional: a Makefile.local beside this file adds targets of your own;
+# define help-local there to list them in `make help`. homelabctl never
+# writes it, so it survives `homelabctl init --overwrite Makefile`.
 -include Makefile.local

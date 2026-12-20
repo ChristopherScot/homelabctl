@@ -32,8 +32,9 @@ builds skip updates. `{{ .Name }} update --check` checks without installing.
 make test             # api.NewClient guard, go vet, go test -race. What CI runs.
 ```
 
-Add a service's own setup to `Makefile.local`. It is not generated, so
-it survives a regenerate.
+Add targets of your own to `Makefile.local`. homelabctl never writes it,
+so it survives `homelabctl init --overwrite Makefile`, which rewrites
+the Makefile from the current template.
 
 ## Deploy
 
