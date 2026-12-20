@@ -13,7 +13,7 @@ help:
 	@echo "  make test       NewClient guard, vet and tests (what CI runs)"
 	@echo "  make run        run it in a window"
 	@echo "  make apk        build an installable Android APK"
-	@echo "  make apk-check  fail if the APK toolchain is missing"
+	@echo "  make apk-check  check the tools make apk needs, except the NDK"
 	@echo "  make regen      regenerate code derived from the spec"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
@@ -89,6 +89,12 @@ repack:
 # build-tools' d8 is Java 11 bytecode, so the java it runs must be 11 or
 # newer. `java -version` reports Java 8 and older as 1.x, so for those
 # the major version is the second number.
+#
+# Each Java tool is checked where the build finds it: d8 and apksigner
+# run the java on PATH; gogio compiles with $JAVA_HOME/bin/javac, or the
+# javac on PATH when JAVA_HOME is unset. The NDK is not checked here:
+# gogio looks for it in several places and reports a missing one before
+# it compiles anything.
 .PHONY: apk-tools
 apk-tools:
 	@fail=0; \
@@ -103,6 +109,9 @@ apk-tools:
 	elif ! [ "$$jmajor" -ge 11 ] 2>/dev/null; then \
 		echo "java is $$jv - d8 needs Java 11+"; fail=1; \
 	fi; \
+	javac="$${JAVA_HOME:+$$JAVA_HOME/bin/}javac"; \
+	"$$javac" -version >/dev/null 2>&1 || { \
+		echo "no working $$javac - gogio compiles with it, so a JDK is needed, not only a runtime"; fail=1; }; \
 	command -v python3 >/dev/null || { echo "no python3 - needed to repack the APK"; fail=1; }; \
 	[ $$fail = 0 ] || exit 1
 
@@ -140,12 +149,12 @@ run:
 apk:
 	@$(MAKE) --no-print-directory build TARGET=apk
 
-# The same checks make apk runs first, so it fails on what would fail the
-# build. gogio is not required: make apk installs it.
+# The checks make apk runs first, which leave the NDK to gogio. gogio
+# itself is not required: make apk installs it.
 .PHONY: apk-check
 apk-check: apk-tools
 	@command -v gogio >/dev/null && echo "gogio present" || echo "gogio missing (make apk installs it)"
-	@echo "toolchain OK"
+	@echo "tools OK (gogio checks the NDK itself)"
 
 .PHONY: regen
 regen:
