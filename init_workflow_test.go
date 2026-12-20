@@ -20,6 +20,10 @@ import (
 // looks, rather than from Artifacts(): that is what a service ends up
 // with, and the specless go-service renders a different template.
 func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
+	const name = "svc"
+	// The filter entry, and where in the repository init writes the file.
+	self := ".github/workflows/" + name + ".yaml"
+
 	// Every runtime with and without a spec: a specless service can render
 	// a different workflow, and which runtimes have one is the registry's
 	// business, not this test's.
@@ -33,7 +37,7 @@ func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 				t.Chdir(t.TempDir())
 
 				o := initOpts{
-					name: "svc", runtimeID: runtimeID, noSpec: noSpec,
+					name: name, runtimeID: runtimeID, noSpec: noSpec,
 					owner: "o", parentRepo: "mono",
 					localOnly: true, yes: true, skipTidy: true,
 				}
@@ -41,7 +45,7 @@ func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 					t.Fatalf("runInit = %v", err)
 				}
 
-				body, err := os.ReadFile(filepath.Join("mono", ".github", "workflows", "svc.yaml"))
+				body, err := os.ReadFile(filepath.Join("mono", filepath.FromSlash(self)))
 				if err != nil {
 					t.Fatalf("monorepo init wrote no workflow at the repository root: %v", err)
 				}
@@ -60,7 +64,7 @@ func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 					t.Fatal("push has no path filter, so this test checks nothing; " +
 						"see TestMonorepoWorkflowIsPathFiltered")
 				}
-				if self := ".github/workflows/svc.yaml"; !slices.Contains(pr, self) {
+				if !slices.Contains(pr, self) {
 					t.Errorf("pull_request paths %q leave out %s, so a PR that edits only the workflow does not run it", pr, self)
 				}
 				if !slices.Equal(slices.Sorted(slices.Values(push)), slices.Sorted(slices.Values(pr))) {
