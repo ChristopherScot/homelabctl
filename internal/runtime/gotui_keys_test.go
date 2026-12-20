@@ -42,14 +42,24 @@ func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	for _, argv := range r.Lock(p) {
 		runIn(t, dir, argv...)
 	}
-	runIn(t, dir, "go", "test", "-count=1", "-run", "^TestQuitKeys", ".")
+	// go test passes when -run matches nothing, so check each ran.
+	out := runIn(t, dir, "go", "test", "-count=1", "-v", "-run", "^TestQuitKeys", ".")
+	for _, name := range []string{"TestQuitKeys", "TestQuitKeysWhileFiltering"} {
+		if !strings.Contains(out, "--- PASS: "+name+" ") {
+			t.Errorf("%s did not run and pass in the scaffold:\n%s", name, out)
+		}
+	}
 }
 
-func runIn(t *testing.T, dir string, argv ...string) {
+// runIn runs argv in dir and returns its combined output, failing the
+// test if it exits non-zero.
+func runIn(t *testing.T, dir string, argv ...string) string {
 	t.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("%s: %v\n%s", strings.Join(argv, " "), err, out)
 	}
+	return string(out)
 }
