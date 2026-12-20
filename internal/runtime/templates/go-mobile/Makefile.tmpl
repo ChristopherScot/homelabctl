@@ -159,7 +159,7 @@ apk-check: apk-tools
 .PHONY: clean
 clean:
 	go clean
-	rm -f {{ .BinaryName }} {{ .Name }}.apk
+	rm -f {{ .BinaryName }} {{ .Name }}*.apk
 
 # Optional: a Makefile.local beside this file adds targets of your own;
 # define help-local there to list them in `make help`. homelabctl never
