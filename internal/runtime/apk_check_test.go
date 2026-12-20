@@ -41,6 +41,13 @@ func TestGoMobileAPKCheckFailsOnWhatWouldFailTheBuild(t *testing.T) {
 			buildTools: true,
 		},
 		{
+			// d8 is Java 11 bytecode, so 11 builds an APK.
+			name:       "JDK 11",
+			java:       `echo 'openjdk version "11.0.22" 2024-01-16' >&2`,
+			buildTools: true,
+			wantOK:     true,
+		},
+		{
 			name: "SDK without build-tools",
 			java: jdk17,
 		},

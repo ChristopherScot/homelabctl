@@ -15,8 +15,8 @@ make apk-check        # fails, naming what make apk is missing
 ```
 
 `make apk` needs the Android SDK in `ANDROID_HOME`, with build-tools and
-an NDK; a JDK, 17 or newer; and `python3`. JDK 8 cannot run the `d8` in
-current build-tools; CI pins 17. `make apk-check` runs the checks
+an NDK; a JDK 11 or newer, because build-tools' `d8` is Java 11 bytecode
+(CI uses 17); and `python3`. `make apk-check` runs the checks
 `make apk` runs first, which cover all of these except the NDK: gogio
 reports a missing NDK itself. gogio is installed on first use.
 

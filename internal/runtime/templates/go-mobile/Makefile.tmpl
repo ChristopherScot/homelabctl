@@ -85,6 +85,10 @@ repack:
 
 # Report missing tools up front, or the build reaches apksigner and fails
 # with "command not found" that says nothing about the Android SDK.
+#
+# build-tools' d8 is Java 11 bytecode, so the java it runs must be 11 or
+# newer. `java -version` reports Java 8 and older as 1.x, so for those
+# the major version is the second number.
 .PHONY: apk-tools
 apk-tools:
 	@fail=0; \
@@ -95,9 +99,9 @@ apk-tools:
 	jv=$$(java -version 2>&1 | awk -F'"' '/ version "/ {print $$2; exit}'); \
 	jmajor=$${jv%%[!0-9]*}; [ "$$jmajor" = 1 ] && jmajor=$$(echo "$$jv" | cut -d. -f2); \
 	if [ -z "$$jv" ]; then \
-		echo "no JDK - java is missing or a stub that cannot run; gogio needs 17 or newer"; fail=1; \
-	elif ! [ "$$jmajor" -ge 17 ] 2>/dev/null; then \
-		echo "JDK $$jv is too old - build-tools' d8 needs 17 or newer"; fail=1; \
+		echo "no working java - java is missing or a stub that cannot run; d8 needs Java 11+"; fail=1; \
+	elif ! [ "$$jmajor" -ge 11 ] 2>/dev/null; then \
+		echo "java is $$jv - d8 needs Java 11+"; fail=1; \
 	fi; \
 	command -v python3 >/dev/null || { echo "no python3 - needed to repack the APK"; fail=1; }; \
 	[ $$fail = 0 ] || exit 1
