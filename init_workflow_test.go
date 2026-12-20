@@ -36,15 +36,7 @@ func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 			label += "/no-spec"
 		}
 		t.Run(label, func(t *testing.T) {
-			dir := t.TempDir()
-			wd, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chdir(dir); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = os.Chdir(wd) })
+			t.Chdir(t.TempDir())
 
 			o := initOpts{
 				name: "svc", runtimeID: v.runtime, noSpec: v.noSpec,
