@@ -167,6 +167,15 @@ const Schema = `{
         "path": { "type": "string", "pattern": "^/", "description": "URL prefix this service answers on, default /. Lets several services share one hostname; the prefix is stripped before the request reaches the service." }
       }
     },
+    "scaleToZero": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sleep when idle and wake on the next request, through the cluster's KEDA HTTP add-on. Needs an ingress, and replicas becomes the most it wakes up to. Woken traffic arrives from the keda namespace rather than from nginx, so a NetworkPolicy among manifests that selects this service must admit the keda namespace; render refuses one that does not.",
+      "properties": {
+        "idleSeconds": { "type": "integer", "minimum": 1, "default": 900, "description": "Seconds without a request before the service scales back to zero." },
+        "wakingPage": { "type": "string", "description": "HTML file in the service directory, served with a Refresh header while the service wakes. Without one, the first request is held until the service is ready." }
+      }
+    },
     "probes": {
       "type": "object",
       "additionalProperties": false,

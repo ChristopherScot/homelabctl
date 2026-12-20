@@ -167,19 +167,27 @@ func gitSource(cfgPath string) render.Source {
 	}
 }
 
-// withManifests reads the files named in config.Manifests so render can
-// copy them, keyed by the name the config used.
+// withServiceFiles reads the files the config names in the service
+// directory - its manifests, keyed by the name the config used, and its
+// waking page - so render can copy them.
 //
 // Separate from gitSource, and applied after it, because the two answer
 // different questions and fail independently: gitSource returns a zero
 // Source for a scaffold with no origin remote, and a service's own
 // manifests must still render there. Folding this in would make a
 // missing remote silently drop a database.
-func withManifests(src render.Source, c *config.Config, cfgPath string) (render.Source, error) {
+func withServiceFiles(src render.Source, c *config.Config, cfgPath string) (render.Source, error) {
+	dir := filepath.Dir(cfgPath)
+	if s := c.ScaleToZero; s != nil && s.WakingPage != "" {
+		b, err := os.ReadFile(filepath.Join(dir, s.WakingPage))
+		if err != nil {
+			return src, fmt.Errorf("scaleToZero.wakingPage: %w", err)
+		}
+		src.WakingPage = string(b)
+	}
 	if len(c.Manifests) == 0 {
 		return src, nil
 	}
-	dir := filepath.Dir(cfgPath)
 	src.Manifests = make(map[string]string, len(c.Manifests))
 	for _, name := range c.Manifests {
 		// Base name only: these are listed in kustomization.yaml, which

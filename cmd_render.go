@@ -95,7 +95,7 @@ func runRender(o renderOpts) error {
 
 	// An override naming a file that is never generated is a typo, and
 	// silently dropping it leaves the author believing it applied.
-	src, err := withManifests(gitSource(o.cfgPath), c, o.cfgPath)
+	src, err := withServiceFiles(gitSource(o.cfgPath), c, o.cfgPath)
 	if err != nil {
 		return err
 	}

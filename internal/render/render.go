@@ -165,7 +165,7 @@ func manifestPath(name string) string {
 // bug this function exists to remove.
 func Files(c *config.Config) []string {
 	paths := make([]string, 0, 8)
-	for _, f := range selectedFiles(c) {
+	for _, f := range selectedFiles(c, Source{}) {
 		paths = append(paths, f.path)
 	}
 	for _, name := range c.Manifests {
@@ -190,7 +190,10 @@ type selected struct {
 //
 // Excludes kustomization.yaml (it lists the others, so it is appended
 // last) and argocd.json (generator input, not a Kubernetes resource).
-func selectedFiles(c *config.Config) []selected {
+//
+// src supplies file contents to the bodies; Files passes a zero one,
+// because it never calls them.
+func selectedFiles(c *config.Config, src Source) []selected {
 	var out []selected
 	// Language and shape are independent: the runtime decided how this
 	// is built, the kind decides what it becomes. A cron job has no
@@ -208,11 +211,19 @@ func selectedFiles(c *config.Config) []selected {
 	if c.Ingress != nil {
 		out = append(out, selected{"ingress.yaml", func(c *config.Config, _ string) string { return ingress(c) }})
 	}
+	if c.ScaleToZero != nil {
+		out = append(out, selected{ScaleToZeroFile, func(c *config.Config, _ string) string { return scaleToZero(c, src.WakingPage) }})
+	}
 	return out
 }
 
 func All(c *config.Config, src Source) ([]Output, error) {
 	imageRef := imageRef(c)
+	if s := c.ScaleToZero; s != nil && s.WakingPage != "" && src.WakingPage == "" {
+		// Rendering on without it would drop the placeholder, and the
+		// first visitor after every idle spell would wait on a blank tab.
+		return nil, fmt.Errorf("scaleToZero.wakingPage %q is empty or was not read", s.WakingPage)
+	}
 	var out []Output
 	var err error
 	add := func(path, body string) {
@@ -233,7 +244,7 @@ func All(c *config.Config, src Source) ([]Output, error) {
 	// built, the kind decides what it becomes. A cron job has no Service,
 	// no probes and no rollout strategy - a pod that exits on purpose has
 	// nothing to keep ready.
-	for _, f := range selectedFiles(c) {
+	for _, f := range selectedFiles(c, src) {
 		add(f.path, f.body(c, imageRef))
 	}
 	// Hand-written manifests, copied verbatim and listed alongside the
@@ -268,6 +279,9 @@ func All(c *config.Config, src Source) ([]Output, error) {
 			return nil, err
 		}
 		out = append(out, Output{Path: manifestPath(name), Body: body})
+	}
+	if err := interceptorAdmitted(c, src.Manifests); err != nil {
+		return nil, err
 	}
 
 	// Last: it lists the files above.
@@ -484,8 +498,7 @@ metadata:
     app: %s
     team: %s
 spec:
-  replicas: %d
-  # At one replica the default rolling update takes the only pod down
+%s  # At one replica the default rolling update takes the only pod down
   # first; surging instead keeps the service up across a deploy.
   strategy:
     type: RollingUpdate
@@ -515,7 +528,7 @@ spec:
           image: %s
           ports:
             - containerPort: %d
-`, c.Name, c.Namespace, c.Name, c.Team, c.Replicas, c.Name, metricsAnnotations(c), c.Name, c.Team, serviceAccountName(c), c.Name, imageRef, c.Port)
+`, c.Name, c.Namespace, c.Name, c.Team, replicas(c), c.Name, metricsAnnotations(c), c.Name, c.Team, serviceAccountName(c), c.Name, imageRef, c.Port)
 
 	// Shared with the CronJob: pull policy, env, secrets, resources and
 	// hardening are the same container either way, and a second copy here is how PORT
@@ -557,6 +570,16 @@ spec:
 `)
 	}
 	return b.String()
+}
+
+// replicas is the Deployment's replica count, or why it has none.
+func replicas(c *config.Config) string {
+	if c.ScaleToZero != nil {
+		return "  # No replicas: the ScaledObject in " + ScaleToZeroFile + " owns the\n" +
+			"  # count, and a value here would have Argo's selfHeal reset it on\n" +
+			"  # every sync.\n"
+	}
+	return fmt.Sprintf("  replicas: %d\n", c.Replicas)
 }
 
 // serviceAccountName runs the pod under the ServiceAccount the Vault role
@@ -1123,6 +1146,10 @@ metadata:
 	if prefix := c.Ingress.Path; prefix != "" && prefix != "/" {
 		rulePath, pathType = prefix+"(/|$)(.*)", "ImplementationSpecific"
 	}
+	backend, port := c.Name, 80
+	if c.ScaleToZero != nil {
+		backend, port = interceptorAlias, interceptorPort
+	}
 	for _, h := range hosts {
 		fmt.Fprintf(&b, `    - host: %s
       http:
@@ -1131,10 +1158,10 @@ metadata:
             pathType: %s
             backend:
               service:
-                name: %s
+%s                name: %s
                 port:
-                  number: 80
-`, h.Name, rulePath, pathType, c.Name)
+                  number: %d
+`, h.Name, rulePath, pathType, backendComment(c), backend, port)
 	}
 	return b.String()
 }
@@ -1159,6 +1186,10 @@ type Source struct {
 	// function of its inputs, so "what does this config render to" stays
 	// answerable without a working tree.
 	Manifests map[string]string
+
+	// WakingPage is the contents of the file config.ScaleToZero names,
+	// read by the caller for the same reason as Manifests.
+	WakingPage string
 }
 
 // appPath joins the deploy directory to the service's own subdirectory,

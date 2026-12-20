@@ -749,6 +749,10 @@ func TestFilesNamesWhatAllRenders(t *testing.T) {
 			c.Ingress = &config.Ingress{Hosts: []config.IngressHost{{Name: "x.example.com"}}}
 		}},
 		{"with manifests", func(c *config.Config) { c.Manifests = []string{"db.yaml"} }},
+		{"with scaleToZero", func(c *config.Config) {
+			c.Ingress = &config.Ingress{Hosts: []config.IngressHost{{Name: "x.example.com"}}}
+			c.ScaleToZero = &config.ScaleToZero{IdleSeconds: 900}
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := config.Defaults()
