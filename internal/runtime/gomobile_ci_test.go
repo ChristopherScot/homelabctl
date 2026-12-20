@@ -11,15 +11,16 @@ import (
 // initialise only on its surfaceless platform; without it those tests
 // get no GPU, and CI passes screens that were never drawn.
 func TestGoMobileCIGivesHeadlessRenderingAGPU(t *testing.T) {
-	r, err := Get("go-mobile")
+	const name = "go-mobile"
+	r, err := Get(name)
 	if err != nil {
-		t.Fatalf("Get(go-mobile) = %v", err)
+		t.Fatalf("Get(%q) = %v", name, err)
 	}
 	monorepo := testParams()
 	monorepo.PathFilter = "services/svc"
 
-	for name, p := range map[string]Params{"own repo": testParams(), "monorepo": monorepo} {
-		t.Run(name, func(t *testing.T) {
+	for repo, p := range map[string]Params{"standalone": testParams(), "monorepo": monorepo} {
+		t.Run(repo, func(t *testing.T) {
 			var wf struct {
 				Jobs map[string]struct {
 					Steps []struct {
