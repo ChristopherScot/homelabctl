@@ -12,9 +12,14 @@ import (
 //
 // Update passes every key it does not handle on to the bubbles list,
 // so any quit binding the list keeps quits the program on a key the
-// scaffold never mentions. Which key depends on the bubbles release,
-// so this renders a real scaffold, locks it as init would, and presses
-// keys against its own model.
+// scaffold never mentions. This renders a real scaffold, runs the
+// runtime's Lock commands, and presses keys against its own model.
+//
+// It runs Lock only, not init's Upgrade (`go get -u`), whose result
+// changes whenever bubbles releases, so it tests the template's pinned
+// bubbles. There the list's extra quit key is v. esc is checked as well
+// because it is the list's quit key in later releases, which is what
+// init's upgrade installs; at the pin, that row cannot fail.
 func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	if testing.Short() {
 		t.Skip("downloads the scaffold's dependencies")
