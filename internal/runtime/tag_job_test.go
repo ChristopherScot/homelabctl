@@ -49,6 +49,8 @@ func TestTagJobReleasesBothClients(t *testing.T) {
 			if got := remoteTags(t, origin); len(got) != 1 || got[0] != tc.wantTag {
 				t.Fatalf("tags on origin = %q, want [%q]", got, tc.wantTag)
 			}
+			// The tag's own name: GitHub documents a dispatch's ref as "a
+			// branch or tag name", and nothing about refs/tags/<name>.
 			want := "workflow run publish.yaml --ref " + tc.wantTag
 			if len(gh) != 1 || gh[0] != want {
 				t.Fatalf("gh calls = %q, want [%q]", gh, want)

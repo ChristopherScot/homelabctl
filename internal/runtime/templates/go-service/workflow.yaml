@@ -209,6 +209,10 @@ jobs:
       # skips a version npm already has, so a dispatch that failed is
       # retried by the next push instead of leaving the client
       # unpublished with nothing left to start it.
+      #
+      # --ref is the tag's own name, slashes and all, not refs/tags/...:
+      # GitHub documents a dispatch's ref as "a branch or tag name" and
+      # says nothing of fully qualified refs.
       - name: Start publish.yaml for this version
         env:
           GH_TOKEN: ${{ "{{" }} github.token {{ "}}" }}
