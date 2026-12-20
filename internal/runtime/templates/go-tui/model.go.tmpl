@@ -47,6 +47,12 @@ func newModel() model {
 	l := list.New(items, newDelegate(true), 0, 0)
 	l.Title = "{{ .Name }}"
 
+	// Update decides which keys quit. Keys it does not handle go on to
+	// the list, and the list's default quit keys differ between bubbles
+	// releases, so with its bindings on, a key this file never mentions
+	// would quit too.
+	l.DisableQuitKeybindings()
+
 	// q is handled in Update, so the list would not mention it in help.
 	l.AdditionalShortHelpKeys = func() []key.Binding {
 		return []key.Binding{
@@ -87,13 +93,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
-		// While the filter is open every key belongs to it, or a name
-		// containing "q" could not be typed.
+		// Before the filter check, so ctrl+c quits even mid-filter: the
+		// list's own ctrl+c went with its other quit bindings.
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		// While the filter is open every other key belongs to it, or a
+		// name containing "q" could not be typed.
 		if m.list.FilterState() == list.Filtering {
 			break
 		}
-		switch msg.String() {
-		case "q", "ctrl+c":
+		if msg.String() == "q" {
 			return m, tea.Quit
 		}
 	}
