@@ -93,8 +93,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
-		// Before the filter check, so ctrl+c quits even mid-filter: the
-		// list's own ctrl+c went with its other quit bindings.
+		// DisableQuitKeybindings in newModel also turns off the list's
+		// ctrl+c, so ctrl+c is checked here, before the filter check,
+		// and quits even while a filter is being typed.
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
