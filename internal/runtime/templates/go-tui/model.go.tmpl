@@ -31,6 +31,10 @@ func (i item) FilterValue() string { return i.name }
 // window size via GetFrameSize so hardcoding it in two places cannot drift.
 var appStyle = lipgloss.NewStyle().Padding(1, 2)
 
+// quitKey quits, alongside ctrl+c. Update matches it and both help views
+// show it, so the key that quits and the key the help names are one.
+var quitKey = key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit"))
+
 type model struct {
 	list list.Model
 }
@@ -53,12 +57,10 @@ func newModel() model {
 	// would quit too.
 	l.DisableQuitKeybindings()
 
-	// q is handled in Update, so the list would not mention it in help.
-	l.AdditionalShortHelpKeys = func() []key.Binding {
-		return []key.Binding{
-			key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
-		}
-	}
+	// Update handles quitKey itself, so the list would not mention it in
+	// either help view.
+	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{quitKey} }
+	l.AdditionalFullHelpKeys = l.AdditionalShortHelpKeys
 
 	return model{list: l}
 }
@@ -104,7 +106,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.list.FilterState() == list.Filtering {
 			break
 		}
-		if msg.String() == "q" {
+		if key.Matches(msg, quitKey) {
 			return m, tea.Quit
 		}
 	}
