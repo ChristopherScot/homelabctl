@@ -148,10 +148,15 @@ curl -sL https://github.com/owner/mytool/releases/latest/download/mytool_darwin_
 mv mytool ~/bin/
 ```
 
-On macOS, a downloaded binary is quarantined and will not run until:
+In a monorepo `latest` is whichever tool released most recently, so
+that URL can name another tool's release. There the tool's README
+instead points at the releases page and the newest `mytool/v…` tag.
+
+On macOS, a binary downloaded with a browser is quarantined - `tar`
+passes the flag on from the archive - and will not run until:
 
 ```sh
 xattr -d com.apple.quarantine ~/bin/mytool
 ```
 
-Worth putting both of those in your tool's own README.
+The scaffolded README carries both.

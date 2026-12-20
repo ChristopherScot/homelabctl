@@ -16,14 +16,18 @@
 name: publish
 
 on:
-  # The service workflow tags v<spec-version> when info.version changes,
-  # so this runs exactly when a client is ready and never on an ordinary
-  # commit.
-  push:
-    tags: ['v*']
-  # For recovering a publish that failed for a reason outside this repo:
-  # an npm outage, or a trusted publisher that was not configured yet.
+  # The service workflow starts this after it tags a client version -
+  # v<spec-version>, or services/<name>/v<spec-version> in a monorepo.
+  # It has to dispatch it: that tag is pushed with GITHUB_TOKEN, and a
+  # push made with GITHUB_TOKEN starts no workflow, so the tag trigger
+  # below only ever fires for a tag a person pushed.
+  #
+  # By hand, this is also how to recover a publish that failed for a
+  # reason outside this repo: an npm outage, or a trusted publisher that
+  # was not configured yet.
   workflow_dispatch:
+  push:
+    tags: ['v*', 'services/*/v*']
 
 jobs:
   npm:

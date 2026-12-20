@@ -10,6 +10,39 @@ TODO — what this terminal app shows, and how to move around it.
 make run ARGS='--help'
 ```
 
+## Install
+
+{{ if .PathFilter -}}
+This repository releases more than one tool, so the release GitHub marks
+Latest may belong to another one. Open {{ .RepoURL }}/releases, take the
+newest release tagged `{{ .Name }}/v…`, and download
+`{{ .Name }}_<os>_<arch>.tar.gz` for your machine — `darwin` or `linux`,
+`amd64` or `arm64`. Then:
+
+```sh
+tar -xzf {{ .Name }}_darwin_arm64.tar.gz
+mv {{ .Name }} ~/bin/        # anywhere on your PATH
+```
+{{- else -}}
+```sh
+curl -fsSL {{ .RepoURL }}/releases/latest/download/{{ .Name }}_darwin_arm64.tar.gz | tar -xz
+mv {{ .Name }} ~/bin/        # anywhere on your PATH
+```
+
+Swap `darwin_arm64` for your machine: `darwin` or `linux`, `amd64` or
+`arm64`.
+{{- end }}
+
+On macOS, a file downloaded with a browser is quarantined, `tar` passes
+that on to the binary, and a quarantined binary will not run. Clear it
+once:
+
+```sh
+xattr -d com.apple.quarantine ~/bin/{{ .Name }}
+```
+
+From then on it updates itself.
+
 ## Build
 
 ```sh

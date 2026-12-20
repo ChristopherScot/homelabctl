@@ -129,9 +129,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Tagging the repo IS releasing the client: api/ is committed and
-  # self-contained, so a consumer runs `go get <repo>@<tag>`. No registry
-  # and no publish step - the tag is the artifact.
+  # Tagging the repo IS releasing the Go client: api/ is committed and
+  # self-contained, so a consumer runs `go get <module>@<version>` and
+  # the tag is the artifact. The TypeScript client is publish.yaml's,
+  # which this job starts once the tag exists.
   #
   # Keyed on the spec's info.version so one version covers the API and its
   # clients, and so a release is deliberate rather than every push.
@@ -141,8 +142,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       # No id-token: publishing is publish.yaml's, and this job only
-      # pushes a tag.
+      # pushes a tag and starts that workflow.
       contents: write
+      # To start publish.yaml. A tag pushed with GITHUB_TOKEN starts no
+      # workflow, so publish.yaml's `push: tags` trigger never sees it;
+      # workflow_dispatch is the event GitHub lets this token create.
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -176,21 +181,36 @@ jobs:
           # none of them and happily re-tags a version that is already
           # released - the push then fails with "already exists" and
           # turns a clean no-op into a red build.
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
-            echo "v$version already tagged; nothing to do"
-            exit 0
+          #
+          # Prefixed with the service's directory in a monorepo: Go reads
+          # the versions of a module in a subdirectory only from tags named
+          # <dir>/vX.Y.Z, so a bare vX.Y.Z there is no version at all.
+          tag="{{ if .PathFilter }}{{ .PathFilter }}/{{ end }}v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "$tag already tagged; nothing to do"
+          else
+            git tag "$tag"
+            git push origin "$tag"
+            echo "tagged $tag - consumers can now: go get {{ .Module }}@v$version"
           fi
-
-          git tag "v$version"
-          git push origin "v$version"
-          echo "tagged v$version - consumers can now: go get $GITHUB_REPOSITORY@v$version"
-          echo "publish=true" >> $GITHUB_OUTPUT
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
         id: spec
 
       # Publishing the TypeScript client is publish.yaml's job.
       #
       # npm trusted publishing is configured per package and the workflow
       # FILENAME is one of the fields fixed at setup. Publishing from
-      # here would mean a configuration naming a different workflow for
-      # every package; one publish.yaml at the repo root means the same
-      # three values every time. The tag pushed above is its trigger.
+      # here, or calling publish.yaml as a reusable workflow, would make
+      # npm check THIS workflow's filename - a configuration naming a
+      # different workflow for every package. Dispatched, publish.yaml
+      # runs as itself, so the setup is the same three values every time.
+      #
+      # On every run rather than only when the tag is new: publish.yaml
+      # skips a version npm already has, so a dispatch that failed is
+      # retried by the next push instead of leaving the client
+      # unpublished with nothing left to start it.
+      - name: Start publish.yaml for this version
+        env:
+          GH_TOKEN: ${{ "{{" }} github.token {{ "}}" }}
+          TAG: ${{ "{{" }} steps.spec.outputs.tag {{ "}}" }}
+        run: gh workflow run publish.yaml --ref "$TAG"

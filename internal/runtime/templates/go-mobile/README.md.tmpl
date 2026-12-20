@@ -6,6 +6,19 @@ Owned by {{ .Team }}.
 
 TODO — what the app does on a phone.
 
+## Install
+
+{{ if .PathFilter -}}
+On your phone, open {{ .RepoURL }}/releases and take the newest release
+tagged `{{ .Name }}/v…` — this repository releases more than one app, so
+the release GitHub marks Latest may belong to another one.
+{{- else -}}
+On your phone, open {{ .RepoURL }}/releases/latest.
+{{- end }} Download
+`{{ .Name }}.apk` and open it. Android asks permission to install from
+that source the first time. Uninstall any earlier version first: each
+release is signed with a new debug key (see Build).
+
 ## Build
 
 ```sh

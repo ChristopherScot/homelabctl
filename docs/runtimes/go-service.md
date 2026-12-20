@@ -179,7 +179,11 @@ A scaffolded service's `make test` fails on any mention of
 `api.NewClient(` in a `.go` file outside `_test.go` and outside a
 directory named `api`.
 
-They install it with `go get github.com/owner/myservice@v0.2.0`.
+They install it with `go get github.com/owner/myservice@v0.2.0`. In a
+monorepo the module is `github.com/owner/repo/services/myservice` and
+the tag CI pushes for that version is `services/myservice/v0.2.0`,
+because Go reads the versions of a module in a subdirectory only from
+tags prefixed with it; `go get` still takes `@v0.2.0`.
 
 **In TypeScript:**
 

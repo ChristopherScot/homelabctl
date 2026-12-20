@@ -94,11 +94,14 @@ both clients on a version change: it tags the repo, which IS the Go
 client's version, and publishes the TypeScript client to npm.
 
 ```sh
-go get github.com/{{ .Owner }}/{{ .Name }}@v0.2.0
+go get {{ .Module }}@v0.2.0
 npm install {{ .NPMPackage }}@0.2.0
 ```
 
-Go needs no registry — a tag on this repo is a module version. npm has no
+Go needs no registry — a tag on this repo is a module version.{{ if .PathFilter }} Here
+the tag is `{{ .PathFilter }}/v0.2.0`: Go reads the versions of a module
+in a subdirectory only from tags prefixed with that directory, while
+`go get` still takes the bare `v0.2.0`.{{ end }} npm has no
 equivalent: `npm install github:owner/repo` reads `package.json` from the
 repository root, which is not where a service in a monorepo lives, so the
 client is published instead.
