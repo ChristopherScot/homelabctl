@@ -12,13 +12,13 @@ import (
 )
 
 // A pull request must run a monorepo service's workflow on everything a
-// merge to main would run it on. A path only push lists is a change that
+// merge to main would run it on. A change to a path that only push lists
 // reaches main without having run on its PR - and the workflow file is
-// the change that most needs it, since nothing else tests an edit to CI.
+// the change that most needs a run, since nothing else tests an edit to CI.
 //
-// Read from the file init writes, at the repository root where GitHub
-// looks, rather than from Artifacts(): that is what a service ends up
-// with, and the specless go-service renders a different template.
+// Read from the file init writes, not from Artifacts(): in a monorepo the
+// workflow lands at the repository root rather than in the service, and
+// that file is the one GitHub reads.
 func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 	const name = "svc"
 	// The filter entry, and where in the repository init writes the file.
