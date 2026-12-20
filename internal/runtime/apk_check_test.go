@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,10 +27,13 @@ const (
 // not decide the result. The NDK is not covered: apk-check leaves it to
 // gogio.
 func TestGoMobileAPKCheckFailsWhenAToolIsMissingOrTooOld(t *testing.T) {
-	for _, tool := range []string{"make", "bash"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skipf("%s unavailable: %v", tool, err)
-		}
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skipf("make unavailable: %v", err)
+	}
+	// The Makefile names this path in SHELL; a bash elsewhere on PATH
+	// would not be the one make runs.
+	if _, err := os.Stat("/bin/bash"); err != nil {
+		t.Skipf("no /bin/bash, which the Makefile's SHELL names: %v", err)
 	}
 	makefile := renderedMakefile(t, "go-mobile")
 
@@ -53,12 +57,14 @@ func TestGoMobileAPKCheckFailsWhenAToolIsMissingOrTooOld(t *testing.T) {
 			java:       cannotRun,
 			javac:      cannotRun,
 			buildTools: true,
+			wantOK:     false,
 		},
 		{
 			name:       "JDK 8",
 			java:       `echo 'java version "1.8.0_392"' >&2`,
 			javac:      works,
 			buildTools: true,
+			wantOK:     false,
 		},
 		{
 			// d8 is Java 11 bytecode, so 11 builds an APK.
@@ -69,9 +75,11 @@ func TestGoMobileAPKCheckFailsWhenAToolIsMissingOrTooOld(t *testing.T) {
 			wantOK:     true,
 		},
 		{
-			name:  "SDK without build-tools",
-			java:  jdk17,
-			javac: works,
+			name:       "SDK without build-tools",
+			java:       jdk17,
+			javac:      works,
+			buildTools: false,
+			wantOK:     false,
 		},
 		{
 			// gogio uses $JAVA_HOME/bin/javac when JAVA_HOME is set,
@@ -81,6 +89,7 @@ func TestGoMobileAPKCheckFailsWhenAToolIsMissingOrTooOld(t *testing.T) {
 			javac:      works,
 			javaHome:   jreJavaHome,
 			buildTools: true,
+			wantOK:     false,
 		},
 		{
 			name:       "JAVA_HOME is a JDK, PATH has only a javac stub",
@@ -123,7 +132,8 @@ func TestGoMobileAPKCheckFailsWhenAToolIsMissingOrTooOld(t *testing.T) {
 
 			cmd := exec.Command("make", "--no-print-directory", "apk-check")
 			cmd.Dir = dir
-			cmd.Env = append(environWithout("PATH", "ANDROID_HOME", "BUILD_TOOLS", "JAVA_HOME", "MAKEFLAGS", "MFLAGS", "MAKELEVEL"),
+			cmd.Env = append(environWithout("PATH", "ANDROID_HOME", "BUILD_TOOLS", "JAVA_HOME",
+				"MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKELEVEL", "MAKEFILES"),
 				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"ANDROID_HOME="+sdk,
 			)
@@ -157,14 +167,10 @@ func writeStandIn(t *testing.T, dir, name, body string) {
 // variables.
 func environWithout(names ...string) []string {
 	var env []string
-next:
 	for _, kv := range os.Environ() {
-		for _, n := range names {
-			if strings.HasPrefix(kv, n+"=") {
-				continue next
-			}
+		if name, _, _ := strings.Cut(kv, "="); !slices.Contains(names, name) {
+			env = append(env, kv)
 		}
-		env = append(env, kv)
 	}
 	return env
 }
