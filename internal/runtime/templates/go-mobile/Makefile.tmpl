@@ -11,8 +11,9 @@ help:
 	@echo
 	@echo "  make build      compile for the desktop (TARGET=apk for Android)"
 	@echo "  make test       NewClient guard, vet and tests (what CI runs)"
-	@echo "  make run        run it (make run ARGS='--help')"
+	@echo "  make run        run it in a window"
 	@echo "  make apk        build an installable Android APK"
+	@echo "  make apk-check  fail if the APK toolchain is missing"
 	@echo "  make regen      regenerate code derived from the spec"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
@@ -91,8 +92,13 @@ apk-tools:
 		echo "ANDROID_HOME is unset - the Android SDK is needed to build an APK"; fail=1; }; \
 	[ -n "$(BUILD_TOOLS)" ] || { \
 		echo "no build-tools under $(ANDROID_HOME) - install them with sdkmanager"; fail=1; }; \
-	command -v java >/dev/null || { \
-		echo "no java - gogio needs a JDK, 17 or newer"; fail=1; }; \
+	jv=$$(java -version 2>&1 | awk -F'"' '/ version "/ {print $$2; exit}'); \
+	jmajor=$${jv%%[!0-9]*}; [ "$$jmajor" = 1 ] && jmajor=$$(echo "$$jv" | cut -d. -f2); \
+	if [ -z "$$jv" ]; then \
+		echo "no JDK - java is missing or a stub that cannot run; gogio needs 17 or newer"; fail=1; \
+	elif ! [ "$$jmajor" -ge 17 ] 2>/dev/null; then \
+		echo "JDK $$jv is too old - build-tools' d8 needs 17 or newer"; fail=1; \
+	fi; \
 	command -v python3 >/dev/null || { echo "no python3 - needed to repack the APK"; fail=1; }; \
 	[ $$fail = 0 ] || exit 1
 
@@ -130,11 +136,12 @@ run:
 apk:
 	@$(MAKE) --no-print-directory build TARGET=apk
 
-# gogio needs JDK 17+.
+# The same checks make apk runs first, so it fails on what would fail the
+# build. gogio is not required: make apk installs it.
 .PHONY: apk-check
-apk-check:
-	@java -version 2>&1 | head -1
+apk-check: apk-tools
 	@command -v gogio >/dev/null && echo "gogio present" || echo "gogio missing (make apk installs it)"
+	@echo "toolchain OK"
 
 .PHONY: regen
 regen:

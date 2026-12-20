@@ -11,16 +11,25 @@ TODO — what the app does on a phone.
 ```sh
 make run              # on your desktop, in a window
 make apk              # an installable Android APK
-make apk-check        # is the toolchain here?
+make apk-check        # fails, naming what make apk is missing
 ```
 
-`make apk` needs a JDK — a modern one. JDK 8 cannot load what gogio
-emits; CI pins 17.
+`make apk` needs the Android SDK in `ANDROID_HOME`, with build-tools and
+an NDK; a JDK, 17 or newer; and `python3`. JDK 8 cannot run the `d8` in
+current build-tools; CI pins 17. `make apk-check` runs the checks
+`make apk` runs first, which cover all of these except the NDK: gogio
+reports a missing NDK itself. gogio is installed on first use.
 
-The APK it builds is signed with a throwaway debug key, which is enough
-for a phone to install after allowing unknown sources. Android
-identifies an app by (app id, signing key), so an upgrade over an
-install signed with a different key is refused: uninstall first.
+The APK is signed with a debug key, which is enough for a phone to
+install after allowing unknown sources. Locally that is
+`~/.android/debug.keystore`, which `make apk` creates if it is missing
+and then reuses, so your own builds upgrade one another. CI makes a new
+key on every run. Android identifies an app by (app id, signing key) and
+refuses an upgrade signed with a different key, so a release cannot
+replace an earlier release or a local build, nor a local build a
+release: uninstall first. A local build is also versionCode 1
+(`VERSION_CODE`) and CI uses its run number, so a local build over a
+release is refused as a downgrade too.
 
 ## Testing
 
