@@ -22,6 +22,10 @@ func press(m model, k tea.KeyPressMsg) (model, tea.Cmd) {
 	return got.(model), cmd
 }
 
+// quits runs cmd, and the commands of any batch it returns, and reports
+// whether one of them quits. It runs them synchronously, so it suits keys
+// whose commands return at once, and it cannot see inside a
+// tea.Sequence, whose message type is unexported.
 func quits(cmd tea.Cmd) bool {
 	if cmd == nil {
 		return false
@@ -51,8 +55,9 @@ func TestQuitKeys(t *testing.T) {
 		{"v", tea.KeyPressMsg{Code: 'v', Text: "v"}, false},
 		{"esc", tea.KeyPressMsg{Code: tea.KeyEscape}, false},
 	} {
-		if _, cmd := press(sized(), tc.key); quits(cmd) != tc.want {
-			t.Errorf("%s: quit = %v, want %v", tc.name, !tc.want, tc.want)
+		_, cmd := press(sized(), tc.key)
+		if got := quits(cmd); got != tc.want {
+			t.Errorf("Update(%s) quits = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

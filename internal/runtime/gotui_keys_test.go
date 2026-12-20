@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A scaffolded TUI quits on q and ctrl+c and on nothing else.
@@ -52,10 +54,13 @@ func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 }
 
 // runIn runs argv in dir and returns its combined output, failing the
-// test if it exits non-zero.
+// test if it exits non-zero or takes over five minutes - a stalled
+// module download, say.
 func runIn(t *testing.T, dir string, argv ...string) string {
 	t.Helper()
-	cmd := exec.Command(argv[0], argv[1:]...)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
