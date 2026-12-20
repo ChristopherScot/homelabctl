@@ -227,9 +227,9 @@ spec - so `--overwrite` is the only way they arrive.
 Two more things worth knowing. The consumer's workflow needs the API
 service in its `paths:` filter, or a spec change skips the job that
 would have caught it - and `vite build` does not typecheck, so the
-typecheck job is the only thing that catches a renamed field. And
-`vite build --watch` does not see edits made through the symlink, so
-restart the dev server after a regen.
+typecheck that `make test` runs is the only thing that catches a
+renamed field. And `vite build --watch` does not see edits made
+through the symlink, so restart the dev server after a regen.
 
 The generated client declares no runtime dependencies today, but if one
 ever appears it has to be declared here too, for the reason above. The

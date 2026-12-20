@@ -137,7 +137,8 @@ func TestCLIRuntimesShipSelfUpdate(t *testing.T) {
 	}
 }
 
-// A monorepo service must only rebuild when its own directory changes.
+// A monorepo service's workflow is path-filtered to its own directory, so
+// an unrelated push does not rebuild it.
 func TestMonorepoWorkflowIsPathFiltered(t *testing.T) {
 	r, _ := Get("go-service")
 	p := testParams()
