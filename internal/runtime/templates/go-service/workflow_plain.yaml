@@ -16,9 +16,16 @@ name: build {{ .Name }}
 on:
   push:
     branches: [main]{{ if .PathFilter }}
+    # The same list for push and pull_request: a change to a path that
+    # only push lists first runs after it merges. That includes this
+    # file, so an edit to the workflow runs on its own PR.
+    #
+    # A sibling this builds against - a `replace ... => ../<name>` in
+    # go.mod - belongs in both lists too: a change there can break this
+    # build, and no other workflow builds this service against it.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
-    paths: ['{{ .PathFilter }}/**']{{ end }}
+    paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   workflow_dispatch:
 
 # Two pushes in quick succession otherwise race to publish :latest, and
