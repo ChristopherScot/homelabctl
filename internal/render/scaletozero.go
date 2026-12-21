@@ -420,7 +420,7 @@ func interceptorAdmitted(c *config.Config, pod map[string]string, manifests map[
 		return nil
 	}
 	return fmt.Errorf("scaleToZero: NetworkPolicy %s selects this service's pods but does not admit "+
-		"the %s namespace on port %d.\nWoken requests arrive from the KEDA interceptor there, not from nginx, "+
+		"the %s namespace on port %d.\nwoken requests arrive from the KEDA interceptor there, not from nginx, "+
 		"so every one would be refused.\nadd a from: entry with namespaceSelector.matchLabels "+
 		"kubernetes.io/metadata.name: %s",
 		strings.Join(refusing, ", "), kedaNamespace, c.Port, kedaNamespace)
