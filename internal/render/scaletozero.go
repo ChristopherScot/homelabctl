@@ -395,8 +395,11 @@ func eachDocument(body string, fn func(apiVersion, kind string, doc *yaml.Node) 
 // being down while every manifest applies cleanly.
 //
 // NetworkPolicies are additive, so one policy admitting the interceptor
-// is enough. A service with no policy selecting its pods admits
-// everything, and passes.
+// is enough, and a service none of these policies selects passes.
+//
+// Only the policies listed under manifests are visible here. One applied
+// from elsewhere - a namespace-wide default deny from another repo, say -
+// can still refuse the interceptor, and render cannot know.
 //
 // pod is the labels the pods will carry, from the Deployment as applied.
 func interceptorAdmitted(c *config.Config, pod map[string]string, manifests map[string]string) error {
