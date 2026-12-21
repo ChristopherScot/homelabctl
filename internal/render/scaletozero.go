@@ -19,6 +19,11 @@ const ScaleToZeroFile = "scale-to-zero.yaml"
 // The cluster's KEDA HTTP add-on, as this service reaches it. One
 // namespace, so the addresses below and the NetworkPolicy check cannot
 // disagree about where the interceptor lives.
+//
+// These are the names the homelab repo's install gives the add-on
+// (app-of-apps/apps/keda.yaml: the keda-add-ons-http chart into the keda
+// namespace). Installing it elsewhere, or a chart that renames its
+// Services, means changing them here.
 const (
 	kedaNamespace = "keda"
 
