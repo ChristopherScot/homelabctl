@@ -14,7 +14,7 @@ func init() {
 		// the resilience layer around them. Driving any part of that
 		// from here instead would generate it from a different place
 		// than the rest.
-		generate: [][]string{
+		generateClients: [][]string{
 			{"go", "generate", "./..."},
 		},
 		// Without go.sum the service does not build at all. The client
@@ -49,7 +49,7 @@ func init() {
 			// take an author's own directives with it.
 			"generate_clients.go.tmpl": {dst: "generate_clients.go", specOnly: true, regen: true},
 
-			"scaffold_floor_test.go.tmpl": {dst: "scaffold_floor_test.go", plain: "scaffold_floor_test_plain.go.tmpl"},
+			"scaffold_floor_test.go.tmpl": {dst: "scaffold_floor_test.go"},
 
 			// The TypeScript client. Its package.json sits WITH the code
 			// it describes rather than at the service root: it used to be
@@ -159,6 +159,7 @@ func init() {
 		// so locking and upgrading are the same command here.
 		lock: [][]string{{"npm", "install", "--package-lock-only"}},
 		files: map[string]tmpl{
+			"openapi.yml.tmpl":    {dst: "openapi.yml", specOnly: true},
 			"package.json.tmpl":   {dst: "package.json"},
 			"tsconfig.json.tmpl":  {dst: "tsconfig.json"},
 			"vite.config.ts.tmpl": {dst: "vite.config.ts"},

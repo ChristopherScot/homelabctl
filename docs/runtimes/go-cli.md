@@ -131,9 +131,8 @@ overwriting itself with a release.
 
 ## The whole repo is yours
 
-This is the big difference from a service. A CLI has no `config.yaml`, so
-nothing regenerates anything: `init` scaffolded these files once, and
-every one of them is yours to edit freely.
+The CLI has no `config.yaml`. Its `make regen` runs `go mod tidy` to
+refresh `go.mod` and `go.sum`. You own all the source files.
 
 The trade-off is that a later improvement to homelabctl's conventions
 will never reach your tool. `init` is a starting point, not a template

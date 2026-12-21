@@ -151,9 +151,10 @@ jobs:
       - name: Tag when the spec version changed
         run: |
           spec={{ if .PathFilter }}{{ .PathFilter }}/{{ end }}openapi.yml
-          version=$(grep -m1 '^  version:' "$spec" | awk '{print $2}')
+          # Resolve YAML aliases before checking the version's type.
+          version=$(yq -r '.info.version | explode(.) | select(tag == "!!str")' "$spec")
           if [ -z "$version" ]; then
-            echo "::error::$spec has no info.version"
+            echo "::error::$spec needs a non-empty string at info.version"
             exit 1
           fi
 

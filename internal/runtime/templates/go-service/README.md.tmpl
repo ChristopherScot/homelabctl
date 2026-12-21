@@ -6,6 +6,7 @@ Owned by {{ .Team }}.
 
 TODO — what this API is for, and who calls it.
 
+{{ if .Spec -}}
 ## The spec is the source of truth
 
 `openapi.yml` describes this API. Everything else is generated from it:
@@ -13,7 +14,7 @@ TODO — what this API is for, and who calls it.
 | path | what | regenerate with |
 |---|---|---|
 | `api/oas_*.go` | server interface, types, validation, Go client | `homelabctl regen` |
-| `clients/ts/schema.d.ts` | TypeScript types | `homelabctl regen` |
+| `clients/ts/generated/` | TypeScript client and types | `homelabctl regen` |
 
 **Change the API in `openapi.yml`, never in Go.** Add a path, run
 `homelabctl regen`, and the build will fail until you write the handler:
@@ -54,13 +55,23 @@ a replacement has to keep.
 purpose: a consumer imports that package, and getting the protocol client
 without the defaults would be worse than useless.
 
+{{ else -}}
+## Adding an API contract
+
+Write your routes in `server.go`. To add a spec later, set `spec: true`
+in `config.yaml` and run `make regen`. It creates a starter `openapi.yml`
+if missing and generates the server interface and clients. Edit the spec
+to match your routes and rerun `make regen`. Your handlers and workflow
+stay in place.
+
+{{ end -}}
 ## Build
 
 ```sh
 make build                       # compile
 make run                         # PORT={{ .Port }} by default
 wgo run .                        # the same, restarted on every save
-homelabctl regen                 # after editing openapi.yml
+make regen                       # after enabling or editing the spec
 ```
 
 ## Testing
@@ -88,6 +99,7 @@ file, creates no `tmp/` directory to gitignore, and prints your
 program's output rather than its own banner. `wgo run .` behaves exactly
 like `go run .`, which is the whole feature.
 
+{{ if .Spec -}}
 Bump `info.version` in `openapi.yml` when the API changes, then
 `homelabctl regen` — it syncs the version the clients report. CI releases
 both clients on a version change: it tags the repo, which IS the Go
@@ -192,6 +204,7 @@ api.WithTransport(otelhttp.NewTransport(http.DefaultTransport))
 Retries live above the transport, so a retried request produces one
 span per attempt rather than one span with a retry count.
 
+{{ end -}}
 ## Deploy
 
 Push to main. CI builds the image; argocd-image-updater sees the new digest

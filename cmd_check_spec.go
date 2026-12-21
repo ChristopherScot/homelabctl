@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/ChristopherScot/homelabctl/internal/config"
+	"github.com/ChristopherScot/homelabctl/internal/runtime"
 	"gopkg.in/yaml.v3"
 )
 
@@ -59,10 +62,30 @@ func checkSpec(dir string, add func(string, ...any)) {
 		return
 	}
 
-	// The client reports info.version in X-Client-Version. If the spec is
-	// bumped and the constant is not, that header lies - and it lies
-	// silently, which is worse than not sending it.
-	checkClientVersion(dir, spec.Info.Version, add)
+	if spec.Info.Version == "" {
+		add("openapi.yml has no info.version")
+	}
+
+	// Older Node scaffolds left incomplete clients on disk. Only check
+	// what regen actually generates. Standalone specs keep the original
+	// checks when there is no service config.
+	c, err := config.Load(filepath.Join(dir, configName))
+	if err == nil {
+		r, err := runtime.Get(c.Runtime)
+		if err != nil {
+			add("%v", err)
+			return
+		}
+		if !c.Spec || !r.GeneratesClients() {
+			return
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		add("checking spec: %v", err)
+		return
+	}
+	if spec.Info.Version != "" {
+		checkClientVersion(dir, spec.Info.Version, add)
+	}
 
 	seen := map[string]string{}
 	for route, item := range spec.Paths {
@@ -114,10 +137,6 @@ func checkSpec(dir string, add func(string, ...any)) {
 // is what fixes this, and two implementations of "which files carry the
 // version" would drift exactly the way the versions themselves do.
 func checkClientVersion(dir, specVersion string, add func(string, ...any)) {
-	if specVersion == "" {
-		add("openapi.yml has no info.version - the client has no version to report")
-		return
-	}
 	stale, err := syncVersions(dir, specVersion, true)
 	if err != nil {
 		add("checking client versions: %v", err)

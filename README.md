@@ -347,7 +347,10 @@ homelabctl init myservice --runtime go-service --no-spec
 ```
 
 You then write your routes by hand in `server.go`, and there is no
-`openapi.yml` and no generated client.
+`openapi.yml` and no generated client. To add a contract later, set
+`spec: true` in `config.yaml` and run `make regen`. It creates a starter
+spec and generates the clients. Review the starter against your routes.
+Your existing handlers and CI stay as you wrote them.
 
 More: [docs/runtimes/go-service.md](docs/runtimes/go-service.md).
 
@@ -359,6 +362,10 @@ cd myservice
 npm install
 npm start
 ```
+
+Write routes in `server.ts` and document them in `openapi.yml`. Use
+`--no-spec` to skip the contract. With `spec: true`, `make regen`
+creates the file if missing and refreshes the npm lockfile.
 
 Useful scripts:
 
@@ -704,7 +711,7 @@ Run these from inside your service directory.
 | `homelabctl init <name>` | create a new service or tool |
 | `homelabctl render` | regenerate `deploy/` after editing `config.yaml` |
 | `homelabctl register` | open a PR so Argo starts deploying this service |
-| `homelabctl regen` | regenerate code after editing `openapi.yml` |
+| `homelabctl regen` | create a missing spec and refresh generated files when `spec: true` |
 | `homelabctl check` | look for problems before you push |
 | `homelabctl diff` | show what `render` would change in `deploy/` |
 | `homelabctl status` | ask Argo what it made of your service (needs cluster access) |
@@ -718,7 +725,7 @@ Useful `init` options:
 | flag | what it does |
 |---|---|
 | `--runtime` | which kind of service (default `go-service`) |
-| `--no-spec` | a Go service with no API spec |
+| `--no-spec` | start a Go or Node service without an API spec |
 | `--parent-repo` | add to an existing repo instead of making a new one |
 | `--private` | make the GitHub repo private |
 | `--dry-run` | show what it would do, and stop |

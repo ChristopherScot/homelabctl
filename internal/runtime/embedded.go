@@ -65,8 +65,8 @@ type embedded struct {
 	// app does not, because Android installs apps.
 	selfUpdates bool
 
-	// generate rebuilds what the service's own sources derive.
-	generate [][]string
+	// generateClients builds the API and both client packages.
+	generateClients [][]string
 
 	// lock pins declared dependencies; deterministic, so regen runs it.
 	lock [][]string
@@ -89,6 +89,7 @@ type embedded struct {
 
 func (e embedded) Name() string           { return e.name }
 func (e embedded) SupportsHardened() bool { return e.hardened }
+func (e embedded) GeneratesClients() bool { return len(e.generateClients) > 0 }
 
 // Generate is nil without a spec: every command here derives code from
 // openapi.yml, so running them would fail on a missing file rather than
@@ -97,7 +98,7 @@ func (e embedded) Generate(p Params) [][]string {
 	if !p.Spec {
 		return nil
 	}
-	return e.generate
+	return e.generateClients
 }
 
 // SpecFiles are the paths `homelabctl regen` rewrites from their
@@ -280,9 +281,10 @@ func (e embedded) renderFiles(p Params) []File {
 // clientFiles are the generated client's hand-written half, placed
 // where a scaffolded service keeps them.
 //
-// Empty without a spec: there is no generated client to support.
+// The wrappers import generated code. A runtime that only documents
+// its API has no generated transport to wrap.
 func (e embedded) clientFiles(p Params) []File {
-	if !p.Spec || !e.deployable {
+	if !p.Spec || !e.GeneratesClients() {
 		return nil
 	}
 	cp := apiclient.Params{

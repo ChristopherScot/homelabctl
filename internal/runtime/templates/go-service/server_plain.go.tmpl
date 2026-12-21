@@ -7,7 +7,7 @@ package main
 //
 // This file is YOURS to edit. Two things below are load-bearing:
 //
-//   - /health exists here because nothing else creates it; without it
+//   - /healthz exists here because nothing else creates it. Without it
 //     the readinessProbe hits a pod that never becomes ready.
 //   - metrics are labelled by ROUTE PATTERN, never by request path.
 //     Without a generated router rejecting unrouted paths, a raw URL as
@@ -142,10 +142,10 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 
-	// The manifest's readiness and liveness probes hit /health.
+	// The default probes and the starter API contract use /healthz.
 	// Deliberately NOT wrapped in observe: the kubelet probes it every
 	// few seconds, which would bury real traffic.
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 

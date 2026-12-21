@@ -15,7 +15,7 @@ help:
 	@echo "  make build      compile"
 	@echo "  make test       NewClient guard, vet and tests (what CI runs)"
 	@echo "  make run        run it on :$(PORT)"
-	@echo "  make regen      regenerate code derived from the spec"
+	@echo "  make regen      create a missing spec and regenerate the API when enabled"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
 	@$(MAKE) --no-print-directory help-local 2>/dev/null || true

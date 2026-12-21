@@ -13,7 +13,7 @@ help:
 	@echo "  make test       NewClient guard, vet and tests (what CI runs)"
 	@echo "  make run        run it (make run ARGS='--help')"
 	@echo "  make apk        build an installable Android APK"
-	@echo "  make regen      regenerate code derived from the spec"
+	@echo "  make regen      tidy go.mod and go.sum"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
 	@$(MAKE) --no-print-directory help-local 2>/dev/null || true
@@ -138,9 +138,7 @@ apk-check:
 
 .PHONY: regen
 regen:
-	@command -v homelabctl >/dev/null || { \
-		echo "homelabctl not found - https://github.com/ChristopherScot/homelabctl"; exit 1; }
-	@homelabctl regen
+	go mod tidy
 
 .PHONY: clean
 clean:

@@ -17,6 +17,7 @@ ecosystem and not in Go.
 myservice/
   server.ts          your routes — this is where you work
   server.test.ts     tests
+  openapi.yml        starter contract, unless you use --no-spec
   package.json       dependencies and scripts
   tsconfig.json      TypeScript settings
   vite.config.ts     how the production bundle is built
@@ -110,15 +111,22 @@ tests are fast and need no cleanup.
 |---|---|
 | `server.ts` | **yes** — this is where your code goes |
 | `server.test.ts` | **yes** |
+| `openapi.yml` | **yes** — document changes to your routes here |
 | `package.json` | **yes** — add dependencies here |
 | `config.yaml` | **yes** — how it deploys |
 | `tsconfig.json`, `vite.config.ts` | yours, but rarely need changing |
 | `Dockerfile`, CI, `.gitignore` | yours after the first generation |
 | `deploy/` | **no** — `homelabctl render` rewrites it |
 
-Nothing in a `node-service` is regenerated after `init`. There is no
-`homelabctl regen` step here — that command is for services with an
-`openapi.yml`.
+Start with `--no-spec` to skip the contract. To add one later, set
+`spec: true` in `config.yaml` and run `make regen`. It creates a starter
+`openapi.yml` if missing and refreshes `package-lock.json`. The starter
+describes the original Fastify routes. Update it by hand when your
+routes change. Regen preserves both the existing spec and `server.ts`.
+
+With `spec: false`, regen leaves the service alone. Use
+`homelabctl regen --check` to report a missing enabled spec without
+creating files or running npm.
 
 ## What ships is not quite what you run
 

@@ -145,6 +145,21 @@ else — health check, metrics, logging, deploy pipeline — is the same.
 `homelabctl regen` on a service like this just says there is nothing to
 regenerate.
 
+To add a spec later, set `spec: true` in `config.yaml` and run
+`make regen`. It creates a starter `openapi.yml` if needed, then
+generates the server interface and both clients. An existing spec
+always wins. `homelabctl regen --check` reports a missing spec without
+creating it.
+
+The starter describes the template API. Edit it to match your real
+endpoints and run `make regen` again. Your handwritten `server.go` and
+CI workflow stay in place. You decide when to use the generated router
+or add a generated-code check to CI.
+
+Older `--no-spec` projects served `/health`. The starter spec and
+default probes use `/healthz`. Check that the handler, spec and
+`probes.path` agree before deploying.
+
 Pick a spec if other services will call yours. Pick `--no-spec` if nothing
 will.
 

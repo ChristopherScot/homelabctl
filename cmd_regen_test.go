@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ChristopherScot/homelabctl/internal/runtime"
+	"gopkg.in/yaml.v3"
 )
 
 func regenFixture(t *testing.T, specVersion, goVersion, pkgVersion string) string {
@@ -109,6 +112,76 @@ func TestSpecVersionRequiresAVersion(t *testing.T) {
 	}
 }
 
+func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
+	for _, rt := range []string{"go-service", "node-service"} {
+		t.Run(rt, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			o := initOpts{name: "widget", owner: "acme", runtimeID: rt, noSpec: true, localOnly: true, yes: true, skipTidy: true}
+			if err := runInit(o); err != nil {
+				t.Fatal(err)
+			}
+			cfg := filepath.Join(dir, "config.yaml")
+			spec := filepath.Join(dir, "openapi.yml")
+			// Stub external tools only. The first regen must create all the
+			// files they need, including the directory the npm command uses.
+			bin := t.TempDir()
+			for _, tool := range []string{"go", "npm"} {
+				if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if err := runRegen(cfg, false); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(spec); !os.IsNotExist(err) {
+				t.Fatal("spec: false created openapi.yml")
+			}
+			original := readFileForTest(t, cfg)
+			if err := writeFile(cfg, strings.Replace(original, "spec: false", "spec: true", 1)); err != nil {
+				t.Fatal(err)
+			}
+			if err := runRegen(cfg, true); err == nil || !strings.Contains(err.Error(), "openapi.yml") {
+				t.Fatalf("--check should report the missing spec, got %v", err)
+			}
+			if _, err := os.Stat(spec); !os.IsNotExist(err) {
+				t.Fatal("--check created openapi.yml")
+			}
+			if err := runRegen(cfg, false); err != nil {
+				t.Fatal(err)
+			}
+			var starter struct {
+				Info map[string]any
+			}
+			if err := yaml.Unmarshal([]byte(readFileForTest(t, spec)), &starter); err != nil {
+				t.Fatal(err)
+			}
+			if starter.Info["title"] != o.name || starter.Info["version"] != runtime.InitialSpecVersion {
+				t.Fatalf("unexpected starter spec info: %#v", starter.Info)
+			}
+			// A rerun from a subdirectory must use the service's version.
+			custom := "openapi: 3.0.3\ninfo: {title: Mine, version: \"2.3.4\"}\npaths: {}\n"
+			if err := writeFile(spec, custom); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(filepath.Join(dir, "deploy"))
+			if err := runRegen(cfg, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := readFileForTest(t, spec); got != custom {
+				t.Fatalf("regen replaced the existing spec with %s", got)
+			}
+			if rt == "go-service" {
+				pkg := readFileForTest(t, filepath.Join(dir, "clients/ts/package.json"))
+				if !strings.Contains(pkg, `"version": "2.3.4"`) {
+					t.Errorf("client version does not match openapi.yml: %s", pkg)
+				}
+			}
+		})
+	}
+}
+
 // regen has no --owner: it is given a service directory and nothing
 // else. The owner is the npm scope the TypeScript client publishes
 // under, so losing it renders "@/name-client", which npm rejects - at
@@ -171,17 +244,24 @@ func TestSpecVersionReachesTheTypeScriptClient(t *testing.T) {
 	}
 }
 
-// specVersionIn is what feeds the templates, so a wrong answer here
-// renders a client that reports the wrong API version.
-func TestSpecVersionIn(t *testing.T) {
-	dir := regenFixture(t, "1.2.3", "0.1.0", "0.1.0")
-	if got := specVersionIn(dir); got != "1.2.3" {
-		t.Errorf("specVersionIn = %q, want 1.2.3", got)
+func TestInvalidSpecIsNeverReplacedByAStarter(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	const invalid = "openapi: [unfinished"
+	if err := writeFile("openapi.yml", invalid); err != nil {
+		t.Fatal(err)
 	}
-	// No spec is not an error: a specless service falls back to the
-	// initial version rather than failing to scaffold.
-	if got := specVersionIn(t.TempDir()); got != "" {
-		t.Errorf("specVersionIn with no spec = %q, want empty", got)
+	if err := writeFile("config.yaml", "name: widget\nteam: platform\nruntime: go-service\nspec: true\n"); err != nil {
+		t.Fatal(err)
+	}
+	o := initOpts{name: "widget", owner: "acme", localOnly: true, yes: true, skipTidy: true}
+	for _, err := range []error{runInit(o), runRegen("config.yaml", false)} {
+		if err == nil || !strings.Contains(err.Error(), "parsing openapi.yml") {
+			t.Fatalf("wanted a spec parse error, got %v", err)
+		}
+	}
+	if readFileForTest(t, "openapi.yml") != invalid || len(ls(t, dir)) != 2 {
+		t.Fatal("invalid spec was overwritten or used to generate files")
 	}
 }
 

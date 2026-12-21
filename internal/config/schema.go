@@ -70,7 +70,7 @@ const Schema = `{
     "spec": {
       "type": "boolean",
       "default": true,
-      "description": "Generate the API from openapi.yml. Set false to hand-write server.go instead - no spec, no generated client for consumers to import."
+      "description": "Create openapi.yml if missing during init or regen. Go services also generate a server interface and clients. Set false to skip the spec."
     },
     "image": {
       "type": "object",
