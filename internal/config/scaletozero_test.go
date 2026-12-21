@@ -46,6 +46,8 @@ func TestScaleToZeroRefusesConfigsItCannotWake(t *testing.T) {
 		{"cronjob", "name: svc\nteam: t\nruntime: go-service\nkind: cronjob\nschedule: \"0 3 * * *\"\nscaleToZero: {}\n", "cronjob"},
 		{"mounted on a prefix", "name: svc\nteam: t\nruntime: go-service\ningress:\n  hosts: [svc.example.com]\n  path: /api\nscaleToZero: {}\n", "ingress.path"},
 		{"waking page outside the service", sleepyService + "scaleToZero:\n  wakingPage: ../page.html\n", "not a path"},
+		{"waking page is the parent directory", sleepyService + "scaleToZero:\n  wakingPage: ..\n", "not a path"},
+		{"waking page is the service directory", sleepyService + "scaleToZero:\n  wakingPage: .\n", "not a path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := loadYAMLErr(t, tc.body)

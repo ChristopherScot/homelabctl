@@ -1074,7 +1074,8 @@ func (c Config) Validate() error {
 			add("scaleToZero.idleSeconds cannot be negative; got %d", s.IdleSeconds)
 		}
 		// A name, like manifests: render reads it from beside config.yaml.
-		if p := s.WakingPage; p != "" && p != filepath.Base(p) {
+		// "." and ".." are their own base names, and name directories.
+		if p := s.WakingPage; p != "" && (p != filepath.Base(p) || p == "." || p == "..") {
 			add("scaleToZero.wakingPage %q must be a file in the service directory, not a path", p)
 		}
 	}
