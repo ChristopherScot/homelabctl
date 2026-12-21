@@ -494,15 +494,7 @@ func (p networkPolicy) governsIngressTo(pod map[string]string, namespace string)
 	}
 	// Kubernetes' default when policyTypes is omitted always includes
 	// Ingress.
-	if len(p.Spec.PolicyTypes) == 0 {
-		return true
-	}
-	for _, t := range p.Spec.PolicyTypes {
-		if t == "Ingress" {
-			return true
-		}
-	}
-	return false
+	return len(p.Spec.PolicyTypes) == 0 || slices.Contains(p.Spec.PolicyTypes, "Ingress")
 }
 
 // admitsInterceptor reports whether some ingress rule lets the keda
@@ -559,12 +551,7 @@ func (s labelSelector) matches(labels map[string]string) bool {
 	}
 	for _, e := range s.MatchExpressions {
 		v, has := labels[e.Key]
-		in := false
-		for _, want := range e.Values {
-			if v == want {
-				in = true
-			}
-		}
+		in := slices.Contains(e.Values, v)
 		switch e.Operator {
 		case "In":
 			if !has || !in {
