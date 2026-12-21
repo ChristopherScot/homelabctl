@@ -1,13 +1,12 @@
-# The API contract. `go generate` turns this into the server interface,
-# request/response types, validation and a typed client; the compiler
-# then refuses to build until the handlers match.
+# Run make regen to generate the server interface, types and clients.
+# Once your handlers implement the generated interface, the compiler
+# checks that they match this contract.
 openapi: 3.0.3
 info:
-  title: {{ .Name }}
-  # Bump on every API change; the generated client reports it in
-  # Client-Version.
+  title: "{{ .Name }}"
+  # Bump on every API change. The client reports this in Client-Version.
   version: {{ .SpecVersion }}
-  description: {{ .Name }}, owned by {{ .Team }}.
+  description: "{{ .Name }}, owned by {{ .Team }}."
 
 paths:
   /healthz:

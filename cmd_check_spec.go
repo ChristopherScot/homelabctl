@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/ChristopherScot/homelabctl/internal/config"
+	"github.com/ChristopherScot/homelabctl/internal/runtime"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,6 +35,11 @@ var httpMethods = map[string]bool{
 }
 
 func checkSpec(dir string, add func(string, ...any)) {
+	c, configErr := config.Load(filepath.Join(dir, configName))
+	if configErr == nil && !c.Spec {
+		return
+	}
+
 	path := filepath.Join(dir, "openapi.yml")
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -43,9 +51,7 @@ func checkSpec(dir string, add func(string, ...any)) {
 	}
 
 	var spec struct {
-		Info struct {
-			Version string `yaml:"version"`
-		} `yaml:"info"`
+		Info specInfo `yaml:"info"`
 		// map[string]yaml.Node, not map[string]operation: a path item
 		// holds more than operations. OpenAPI allows `parameters`,
 		// `summary`, `description` and `$ref` beside the methods, and
@@ -59,10 +65,30 @@ func checkSpec(dir string, add func(string, ...any)) {
 		return
 	}
 
-	// The client reports info.version in X-Client-Version. If the spec is
-	// bumped and the constant is not, that header lies - and it lies
-	// silently, which is worse than not sending it.
-	checkClientVersion(dir, spec.Info.Version, add)
+	version, err := spec.Info.version()
+	if err != nil {
+		add("%v", err)
+	}
+
+	// Older Node scaffolds left incomplete clients on disk. Only check
+	// what regen actually generates. Standalone specs keep the original
+	// checks when there is no service config.
+	if configErr == nil {
+		r, err := runtime.Get(c.Runtime)
+		if err != nil {
+			add("%v", err)
+			return
+		}
+		if !r.GeneratesClients() {
+			return
+		}
+	} else if !errors.Is(configErr, os.ErrNotExist) {
+		add("checking spec: %v", configErr)
+		return
+	}
+	if version != "" {
+		checkClientVersion(dir, version, add)
+	}
 
 	seen := map[string]string{}
 	for route, item := range spec.Paths {
@@ -114,10 +140,6 @@ func checkSpec(dir string, add func(string, ...any)) {
 // is what fixes this, and two implementations of "which files carry the
 // version" would drift exactly the way the versions themselves do.
 func checkClientVersion(dir, specVersion string, add func(string, ...any)) {
-	if specVersion == "" {
-		add("openapi.yml has no info.version - the client has no version to report")
-		return
-	}
 	stale, err := syncVersions(dir, specVersion, true)
 	if err != nil {
 		add("checking client versions: %v", err)

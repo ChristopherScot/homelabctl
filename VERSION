@@ -1,5 +1,6 @@
-v1.22.3
+v1.22.7
 
+v1.22.7 make regen tidies Go tools and creates a missing OpenAPI spec for Go and Node services when spec is enabled
 v1.22.3 new go-tui scaffolds quit only on q and ctrl+c, not on the bubbles list's own quit keys (v, or esc after an upgrade)
 v1.22.2 services with securitySchemes or path-level parameters regenerate again: generates with oapi-gen v0.1.4
 v1.22.1 init --no-spec skips dependency commands for clients it does not generate

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,13 +28,13 @@ func regenCmd() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
 		Use:   "regen",
-		Short: "regenerate clients from the spec and sync their versions",
-		Long: "Regenerate everything derived from openapi.yml: the server\n" +
-			"interface, both clients, and the versions they report.\n\n" +
-			"Run this after editing the spec. With --check it changes nothing\n" +
-			"and fails if a file this tool writes is out of date. It does not\n" +
-			"run the generator, so it says nothing about the generated client -\n" +
-			"CI regenerates and diffs instead, which covers both.",
+		Short: "create a missing API spec and refresh generated files",
+		Long: "With spec enabled, create a starter openapi.yml if missing.\n" +
+			"Keep existing specs and handwritten handlers intact. Go services\n" +
+			"regenerate their server interface and clients. Node services keep\n" +
+			"handwritten routes and refresh their npm lockfile.\n\n" +
+			"--check reports a missing spec or stale template files without\n" +
+			"writing files, running generators or updating dependencies.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			path, err := findConfig()
@@ -63,20 +64,19 @@ func runRegen(cfgPath string, checkOnly bool) error {
 		return nil
 	}
 
-	specVersion, err := specVersion(dir)
-	if err != nil {
-		return err
-	}
-
-	// The version the clients report has to be the spec's, or
-	// X-Client-Version tells a server something untrue.
-	stale, err := syncVersions(dir, specVersion, checkOnly)
-	if err != nil {
-		return err
-	}
-
 	r, err := runtime.Get(c.Runtime)
 	if err != nil {
+		return err
+	}
+
+	version, err := specVersion(dir)
+	missing := errors.Is(err, os.ErrNotExist)
+	if missing {
+		if checkOnly {
+			return fmt.Errorf("openapi.yml is missing - run `homelabctl regen` to create it")
+		}
+		version = runtime.InitialSpecVersion
+	} else if err != nil {
 		return err
 	}
 
@@ -96,7 +96,7 @@ func runRegen(cfgPath string, checkOnly bool) error {
 	// renders "@/name-client" - a package name npm rejects, discovered at
 	// publish time rather than here.
 	params := artifactParams(c, ownerFromModule(dir), "")
-	params.Spec = c.Spec
+	params.SpecVersion = version
 	// The module path, not a reconstruction of it. RepoURL and RepoName
 	// are derived from Module, and a service in a monorepo lives at
 	// github.com/owner/repo/services/<name> - rebuilding that from the
@@ -115,6 +115,31 @@ func runRegen(cfgPath string, checkOnly bool) error {
 	rendered := map[string]string{}
 	for _, f := range r.Artifacts(params).Files {
 		rendered[f.Path] = f.Body
+	}
+	if missing {
+		if err := createStarterSpec(dir, rendered["openapi.yml"]); err != nil {
+			return err
+		}
+		fmt.Println("  created: openapi.yml (starter spec, review it against your routes)")
+	}
+
+	// A handwritten service can document its routes without owning any
+	// generated clients. Leave any files under api/ or clients/ alone.
+	if !r.GeneratesClients() {
+		if checkOnly {
+			fmt.Println("openapi.yml declares version", version)
+			return nil
+		}
+		if err := run(dir, r.Generate(params), r.Lock(params)); err != nil {
+			return err
+		}
+		fmt.Println("refreshed dependencies for", c.Name)
+		return nil
+	}
+
+	stale, err := syncVersions(dir, version, checkOnly)
+	if err != nil {
+		return err
 	}
 	// --check reports from this same comparison rather than one of its
 	// own, so the question "is this file current" has one answer. It
@@ -151,7 +176,7 @@ func runRegen(cfgPath string, checkOnly bool) error {
 			// generate step runs - so a client file that is edited or
 			// deleted passes here and is caught by CI's `regen` plus
 			// `git diff --exit-code`, which does generate.
-			fmt.Println("the files this tool writes are up to date with", specVersion)
+			fmt.Println("the files this tool writes are up to date with", version)
 			fmt.Println("  the generated client is checked by `homelabctl regen`, which runs the generator")
 			return nil
 		}
@@ -202,28 +227,51 @@ func runRegen(cfgPath string, checkOnly bool) error {
 	for _, s := range stale {
 		fmt.Println("  updated:", s)
 	}
-	fmt.Println("regenerated from openapi.yml at version", specVersion)
+	fmt.Println("regenerated from openapi.yml at version", version)
 	return nil
+}
+
+// openapi.yml belongs to the author from the moment it exists. Even a
+// file added between the initial read and this write must survive.
+func createStarterSpec(dir, body string) error {
+	if body == "" {
+		return fmt.Errorf("this runtime has no starter openapi.yml")
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "openapi.yml"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(body)
+	return errors.Join(err, f.Close())
+}
+
+// A string field would let the YAML decoder coerce numbers to strings.
+// Both oapi-gen and the release workflow require an actual YAML string.
+type specInfo struct {
+	Version any `yaml:"version"`
+}
+
+func (i specInfo) version() (string, error) {
+	v, ok := i.Version.(string)
+	if !ok || v == "" {
+		return "", fmt.Errorf("openapi.yml needs a non-empty string at info.version")
+	}
+	return v, nil
 }
 
 // specVersion reads info.version, which is the one version a service has.
 func specVersion(dir string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "openapi.yml"))
 	if err != nil {
-		return "", fmt.Errorf("this service has no openapi.yml to regenerate from")
+		return "", err
 	}
 	var spec struct {
-		Info struct {
-			Version string `yaml:"version"`
-		} `yaml:"info"`
+		Info specInfo `yaml:"info"`
 	}
 	if err := yaml.Unmarshal(b, &spec); err != nil {
 		return "", fmt.Errorf("parsing openapi.yml: %w", err)
 	}
-	if spec.Info.Version == "" {
-		return "", fmt.Errorf("openapi.yml has no info.version")
-	}
-	return spec.Info.Version, nil
+	return spec.Info.version()
 }
 
 var goClientVersion = regexp.MustCompile(`(ClientVersion\s*=\s*")[^"]*(")`)
@@ -374,31 +422,4 @@ func ownerFromModule(dir string) string {
 		return ""
 	}
 	return ""
-}
-
-// specVersionIn reads info.version from a service's openapi.yml.
-//
-// Templates that state the API version - the TypeScript client's
-// package.json, the Go client's ClientVersion - are rendered from
-// Params, so Params has to carry what the spec says rather than a
-// constant. It used to carry InitialSpecVersion always, which meant a
-// regenerated client advertised 0.1.0 no matter how far the API had
-// moved.
-//
-// Returns "" when there is no spec or no version; callers fall back to
-// InitialSpecVersion, which is right for a service being created.
-func specVersionIn(dir string) string {
-	b, err := os.ReadFile(filepath.Join(dir, "openapi.yml"))
-	if err != nil {
-		return ""
-	}
-	var spec struct {
-		Info struct {
-			Version string `yaml:"version"`
-		} `yaml:"info"`
-	}
-	if err := yaml.Unmarshal(b, &spec); err != nil {
-		return ""
-	}
-	return spec.Info.Version
 }

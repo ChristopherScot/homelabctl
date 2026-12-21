@@ -16,7 +16,7 @@ help:
 	@echo "  make build      the production bundle"
 	@echo "  make test       typecheck and tests (what CI runs)"
 	@echo "  make run        start it on :$(PORT)"
-	@echo "  make regen      regenerate code derived from the spec"
+	@echo "  make regen      create a missing spec and refresh the npm lockfile when enabled"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
 	@$(MAKE) --no-print-directory help-local 2>/dev/null || true

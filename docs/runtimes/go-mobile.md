@@ -131,9 +131,8 @@ Touch, scrolling and the on-screen keyboard are handled for you — a
 
 ## The whole repo is yours
 
-Same as `go-cli`: no `config.yaml`, so nothing regenerates. Every file is
-yours to edit, and a later change to homelabctl's conventions will not
-reach your app.
+Like a CLI, a mobile app has no `config.yaml`. Its `make regen` runs
+`go mod tidy` to refresh `go.mod` and `go.sum`. You own all the source files.
 
 ## Releasing
 

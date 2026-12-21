@@ -45,16 +45,8 @@ type Params struct {
 	Name string
 	Team string // owning team, stamped onto every log line
 
-	// Spec means this service generates its API from openapi.yml. False
-	// hand-writes server.go instead: no spec, no generated api/ package,
-	// no clients, and nothing for CI to check as stale.
-	//
-	// Always set explicitly by the caller from config.Spec, so unlike
-	// that field there is no "absent" case to represent here.
-	//
-	// The seam is one file. main.go, the Dockerfile, CI and every
-	// manifest are the same either way - which is what makes this a
-	// field rather than a second runtime.
+	// Spec enables openapi.yml. Each runtime declares what it generates
+	// from the contract, if anything.
 	Spec bool
 
 	// SpecVersion is the API version from the spec's info.version. The
@@ -394,6 +386,10 @@ type Runtime interface {
 	// Name is the value used in config.yaml's `runtime:` field, e.g.
 	// go-service, node-service, go-cli, go-tui.
 	Name() string
+
+	// GeneratesClients reports whether a spec enables managed clients
+	// under api/ and clients/ts/. Some runtimes only document the API.
+	GeneratesClients() bool
 
 	// SpecFiles are the paths that exist only because there is a spec -
 	// the generated clients and their manifests. regen rewrites exactly

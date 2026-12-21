@@ -14,8 +14,6 @@ import (
 )
 
 // isSource is a file a runtime writes as code, whatever language.
-// node-service is TypeScript; its generated client stays .js because
-// that is what publishes to npm.
 func isSource(path string) bool {
 	for _, ext := range []string{".go", ".js", ".ts"} {
 		if strings.HasSuffix(path, ext) {
@@ -1048,8 +1046,10 @@ func TestSpecFirstServiceKeepsTheStalenessCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	wf := r.Artifacts(testParams()).Workflow
-	if !strings.Contains(wf, "homelabctl regen") {
-		t.Error("spec-first CI no longer checks that generated code is current")
+	check := strings.Index(wf, "./homelabctl regen --check")
+	regen := strings.Index(wf, "./homelabctl regen\n")
+	if check < 0 || regen < check {
+		t.Error("spec-first CI must report a missing spec before regenerating")
 	}
 }
 
@@ -1309,6 +1309,41 @@ func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 				t.Errorf("%s: workflow missing %q", tc.runtime, want)
 			}
 		}
+	}
+}
+
+// The quoted version must win over a merged default. Stop at git tag
+// so the test never pushes anything.
+func TestGoServiceTagsTheSpecVersion(t *testing.T) {
+	if err := exec.Command("yq", "--yaml-fix-merge-anchor-to-spec", "-n", "true").Run(); err != nil {
+		t.Skipf("need yq with YAML merge support: %v", err)
+	}
+	r, err := Get("go-service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "workflow.yaml"), r.Artifacts(testParams()).Workflow)
+	writeFile(t, filepath.Join(dir, "openapi.yml"), `openapi: 3.0.3
+x-build: &defaults
+  version: 9.0.0
+info:
+  title: Widget
+  version: "1.2.3-rc.1"
+  <<: *defaults
+paths: {}
+`)
+	step := runIn(t, dir, "yq", "-r", `.jobs.tag.steps[] | select(.id == "spec") | .run`, "workflow.yaml")
+	const git = `git() {
+  case "$1" in
+    ls-remote) return 2 ;;
+    tag) echo "$2"; exit 0 ;;
+    *) exit 1 ;;
+  esac
+}
+`
+	if got := runIn(t, dir, "bash", "-e", "-c", git+step); got != "v1.2.3-rc.1\n" {
+		t.Errorf("expected tag v1.2.3-rc.1, got %q", got)
 	}
 }
 
@@ -2170,7 +2205,7 @@ func TestWorkflowInstallsHomelabctlBeforeAskingForTheImage(t *testing.T) {
 }
 
 // Every runtime ships a Makefile, and every Makefile answers the same
-// four verbs. The point is that someone landing in any service in any
+// verbs. The point is that someone landing in any service in any
 // repo can run `make test` without first reading how that particular
 // one is built - so a runtime that quietly stops shipping one, or
 // invents its own vocabulary, defeats it.
@@ -2192,7 +2227,7 @@ func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 				t.Fatal("no Makefile: `make test` has to mean the same thing everywhere")
 			}
 
-			for _, target := range []string{"build:", "test:", "run:", "clean:", "help:"} {
+			for _, target := range []string{"build:", "test:", "run:", "regen:", "clean:", "help:"} {
 				if !strings.Contains(body, "\n"+target) {
 					t.Errorf("no %s target", strings.TrimSuffix(target, ":"))
 				}
@@ -2204,6 +2239,27 @@ func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 			// next `homelabctl init --overwrite Makefile` eats it.
 			if !strings.Contains(body, "-include Makefile.local") {
 				t.Error("does not include Makefile.local, so local additions are lost on regenerate")
+			}
+		})
+	}
+}
+
+// These tools have a Go module but no service config. Exercise the recipe
+// with an unused dependency so a successful no-op also fails the test.
+func TestToolRegenTidiesModule(t *testing.T) {
+	for _, name := range []string{"go-cli", "go-tui", "go-mobile"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "Makefile"), renderedMakefile(t, name))
+			writeFile(t, filepath.Join(dir, "main.go"), "package main\nfunc main() {}\n")
+			mod := filepath.Join(dir, "go.mod")
+			writeFile(t, mod, "module example.org/tool\n\ngo 1.27\n\nrequire example.org/unused v1.0.0\n")
+			t.Setenv("GOPROXY", "off")
+			t.Setenv("GOWORK", "off")
+			runIn(t, dir, "make", "regen")
+			b, err := os.ReadFile(mod)
+			if err != nil || strings.Contains(string(b), "example.org/unused") {
+				t.Fatalf("expected a tidy module, got %q (err %v)", b, err)
 			}
 		})
 	}
@@ -2564,9 +2620,8 @@ const (
 	clientBuildCmd    = "sh " + clientBuildScript
 )
 
-// nodeServiceArtifacts renders a spec-first node service, so there is a
-// generated client to build. The layout does not matter to the tests
-// that use it: the Dockerfile, Makefile and script are the same either way.
+// The Node service builds clients declared in package.json. Its own
+// spec setting has no bearing on those dependencies.
 func nodeServiceArtifacts(t *testing.T) Artifacts {
 	t.Helper()
 	r, err := Get("node-service")

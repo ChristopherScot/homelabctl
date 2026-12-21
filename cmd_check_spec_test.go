@@ -39,6 +39,38 @@ func TestCheckSpecIgnoresMissingSpec(t *testing.T) {
 	}
 }
 
+func TestCheckIgnoresDisabledSpec(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeFile(filepath.Join(dir, configName), "name: widget\nteam: platform\nruntime: go-service\nspec: false\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(dir, "openapi.yml"), "openapi: [unfinished"); err != nil {
+		t.Fatal(err)
+	}
+	checkSpec(dir, t.Errorf)
+}
+
+func TestCheckOnlyReportsClientsThatRegenOwns(t *testing.T) {
+	for _, rt := range []string{"go-service", "node-service"} {
+		t.Run(rt, func(t *testing.T) {
+			dir := regenFixture(t, "2.0.0", "1.0.0", "1.0.0")
+			if err := writeFile(filepath.Join(dir, configName), "name: widget\nteam: platform\nruntime: "+rt+"\nspec: true\n"); err != nil {
+				t.Fatal(err)
+			}
+			var problems []string
+			checkSpec(dir, func(f string, a ...any) {
+				problems = append(problems, fmt.Sprintf(f, a...))
+			})
+			if rt == "node-service" && len(problems) != 0 {
+				t.Errorf("legacy Node clients should be ignored: %v", problems)
+			}
+			if rt == "go-service" && !hasProblem(problems, "api/client.go") {
+				t.Errorf("stale Go client went unreported: %v", problems)
+			}
+		})
+	}
+}
+
 func TestCheckSpecAcceptsAWellFormedSpec(t *testing.T) {
 	got := problemsFor(t, `
 openapi: 3.0.3

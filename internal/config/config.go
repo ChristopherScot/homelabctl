@@ -41,9 +41,8 @@ type Config struct {
 	// carries a `go-` prefix the deployed service does not.
 	Module string `yaml:"module,omitempty"`
 
-	// Spec means this service generates its API from openapi.yml. On by
-	// default; `spec: false` hand-writes server.go instead, which gets no
-	// generated client, so consumers have nothing to import.
+	// Spec enables an OpenAPI contract. Go services also generate code
+	// from it. Setting it to false leaves any existing contract alone.
 	Spec bool `yaml:"spec"`
 
 	// Kind is the Kubernetes shape this service takes. Language and shape

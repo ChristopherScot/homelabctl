@@ -56,9 +56,16 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 			if a.Deployable {
 				// deploy/<name>/, the same layout `render --out deploy`
 				// writes, so the copy into the homelab repo is `cp -r`.
-				want = append(want, "Dockerfile", "config.yaml",
+				want = append(want, "Dockerfile", "config.yaml", "openapi.yml",
 					filepath.Join("deploy", "svc", "kustomization.yaml"),
 					filepath.Join("deploy", "svc", "deployment.yaml"))
+				if !r.GeneratesClients() {
+					for _, path := range []string{"api", "clients"} {
+						if _, err := os.Stat(path); !os.IsNotExist(err) {
+							t.Errorf("%s: unexpected client directory %s", name, path)
+						}
+					}
+				}
 			}
 			for _, f := range want {
 				if _, err := os.Stat(f); err != nil {
