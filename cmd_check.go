@@ -250,7 +250,7 @@ func runCheck(dir string) error {
 		// the app entirely and says so only in its own log.
 		add("%s is missing - argocd-image-updater will silently skip this app and it will stay on a stale image", kPath)
 	case !strings.Contains(string(kb), "images:"):
-		add("%s has no `images:` block for image-updater to write into", kPath)
+		add("%s has no `images:` block naming the image", kPath)
 	}
 
 	// The spec lives beside the service, not in deploy/.

@@ -117,14 +117,13 @@ func runDiff(cfgPath string) error {
 
 // maskImage blanks the image reference on both sides of the comparison.
 //
-// argocd-image-updater rewrites the deployed digest on every build, so the
-// image is almost never what the repo was rendered with - and it is not
-// what a config review is about. Comparing it would make every service
-// report a diff forever, which trains people to ignore the output.
+// Render always names :latest, and the version that runs is the digest
+// argocd-image-updater records on the live Argo Application, not anything
+// in deploy/ - so an image line says nothing about what is deployed, and
+// it is not what a config review is about.
 //
-// The KEY is masked along with the value: image-updater pins by `digest:`
-// where render emits `newTag:`, so comparing the key would report a diff
-// on every service too.
+// The key is masked along with the value, so an image pinned by `digest:`
+// reads the same as render's `newTag:`.
 var imageLine = regexp.MustCompile(`(?m)^(\s*)(?:-\s+)?(?:image|digest|newTag):.*$`)
 
 func maskImage(s string) string {
