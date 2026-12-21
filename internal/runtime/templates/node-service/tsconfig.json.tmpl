@@ -1,31 +1,23 @@
 {
   "compilerOptions": {
-    // Nothing is emitted. Node runs these files directly by stripping
-    // the types at load time, so there is no dist/ and tsc's only job
-    // is to check.
+    // Use tsc for type checks. Vite writes the production bundle.
     "noEmit": true,
 
-    // nodenext, because that is what Node's own resolver does.
+    // Use Node.js module resolution.
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "target": "es2023",
 
-    // Type stripping ERASES types rather than compiling them, so
-    // anything needing code generation does not work at runtime: enums,
-    // namespaces, parameter properties, experimental decorators. These
-    // two make tsc reject them here rather than letting them reach a
-    // runtime that cannot execute them.
+    // Node strips types at load time. Flag syntax that needs a
+    // transformation, such as enums, and require explicit type imports.
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    // Imports name the file Node will actually open - './server.ts' -
-    // so tsc has to accept the extension rather than insisting on the
-    // '.js' a compiler would have emitted.
+    // Imports include the .ts extension so Node can open the source file.
     "allowImportingTsExtensions": true,
 
     "strict": true,
-    // Skips the dependency tree's own .d.ts files, which are slow to
-    // check and not ours to fix. The generated API client's types are
-    // still checked at every call site, which is the point.
+    // Skip checking declaration files themselves. TypeScript still
+    // checks calls against the generated client's declarations.
     "skipLibCheck": true
   },
   "include": ["*.ts"],

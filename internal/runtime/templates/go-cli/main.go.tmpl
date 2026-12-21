@@ -1,14 +1,10 @@
 // {{ .Name }}
 package main
 
-// THIS WHOLE REPO IS YOURS. Nothing rewrites these files after `init`.
-// Two couplings survive that:
-//
-//   - VERSION drives releases: CI publishes only when its first line
-//     changes on main, tagging what it says.
-//   - update.go downloads `{{ .Name }}_<os>_<arch>.tar.gz` from the
-//     latest GitHub release; CI builds assets with exactly that name.
-//     Rename either side and self-update fails.
+// THIS WHOLE REPO IS YOURS. Keep the release workflow and update.go
+// in sync. CI reads the first line of VERSION for the release tag.
+// The updater expects an archive named {{ .Name }}_<os>_<arch>.tar.gz
+// containing the {{ .Name }} binary.
 
 import (
 	"fmt"
@@ -20,16 +16,11 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// Version is set at build time via ldflags by the release workflow.
-//
-// `go install` passes no ldflags, so it stays empty there - but the
-// module version it was installed at is embedded in the binary, and
-// version() reads that instead. Without the fallback a go-installed
-// binary reports "dev" and refuses to self-update.
+// Version holds the release number that CI sets with -ldflags.
+// For go install, version falls back to the embedded module version.
 var Version string
 
-// version is what this binary should call itself: the ldflags value,
-// else the module version it was built from, else "dev".
+// version reports the release number or "dev" for a development build.
 func version() string {
 	var module string
 	if bi, ok := debug.ReadBuildInfo(); ok {
@@ -38,19 +29,9 @@ func version() string {
 	return pickVersion(Version, module)
 }
 
-// pickVersion is version()'s choice, separated from the build-info
-// lookup so it can be tested - a test binary has no module version of
-// its own to stand in for one.
-//
-// Only a released version counts. A build from a working tree reports
-// "(devel)", a pseudo-version derived from the commit, or a tag with
-// "+dirty" appended; none of them names a release that exists, and
-// updating from one would overwrite someone's own build with a release
-// they did not ask for.
-//
-// semver.IsValid rejects "(devel)" and "". Canonical differs from the
-// original exactly when there is build metadata, which is how "+dirty"
-// is caught - it is a suffix on an otherwise real tag.
+// pickVersion trusts the value supplied at link time. For the module
+// version, accept canonical semver tags and reject pseudo-versions.
+// This keeps self-update from overwriting untagged or modified builds.
 func pickVersion(ldflags, modver string) string {
 	switch {
 	case ldflags != "":
@@ -72,8 +53,7 @@ func rootCmd() *cobra.Command {
 	}
 	root.AddCommand(updateCmd(), versionCmd())
 
-	// Cobra builds `completion` during Execute, so force it to exist now
-	// and hang `install` off it.
+	// Create Cobra's completion command before adding the install subcommand.
 	root.InitDefaultCompletionCmd()
 	for _, c := range root.Commands() {
 		if c.Name() == "completion" {
@@ -106,8 +86,8 @@ func main() {
 	}
 }
 
-// makeCompleter returns ShellCompDirectiveError rather than nothing so the
-// shell does not fall back to filenames, which would look like a bug.
+// makeCompleter suggests names for the first argument. Report lookup
+// failures to the shell with ShellCompDirectiveError.
 func makeCompleter(list func() ([]string, error)) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 		if len(args) != 0 {

@@ -1,26 +1,20 @@
 package main
 
-// THIS FILE IS YOURS. Nothing regenerates it - `homelabctl regen` writes
-// only api/ and the lockfile, and `init` skips existing files.
+// THIS FILE IS YOURS. homelabctl regen leaves it intact.
 //
 {{ if .Spec -}}
-// server.go implements the generated api.Handler, so adding a path to
-// openapi.yml and running `homelabctl regen` makes the build fail until
-// a method exists for it. Two things it still owes this file:
+// Implement the generated api.Handler in server.go. After adding
+// an operation, regenerate the interface and add its method.
 {{- else -}}
-// Two things it expects from server.go, which is also yours:
+// Register routes in server.go.
 {{- end }}
+// Keep func handler() (http.Handler, error) in server.go. Serve the
+// configured probe paths and expose /metrics when scraping is enabled.
 //
-//   - handler() (http.Handler, error).
-//   - the returned handler serves /metrics and the path in `probes.path`;
-//     otherwise the pod fails as a scrape target and never becomes ready.
-//
-// What is NOT yours, because something rewrites it:
-//
-{{ if .Spec }}//   api/, clients/          `homelabctl regen`, from openapi.yml
+{{ if .Spec }}// homelabctl regen updates api/, clients/ and generate_clients.go.
 {{ end -}}
-//   deploy/*.yaml           `homelabctl render`, from config.yaml
-//   config.schema.json      `homelabctl init`, a copy of a constant
+// homelabctl render refreshes config.schema.json and writes manifests
+// under deploy/{{ .Name }}/. A deploy/*.yaml glob misses that directory.
 
 import (
 	"context"
@@ -33,13 +27,12 @@ import (
 	"time"
 )
 
-// version is stamped by CI with -ldflags.
+// CI sets version to the commit SHA with -ldflags.
 var version = "dev"
 
 func main() {
-	// Every line carries who emitted it: Alloy adds pod/namespace labels
-	// in Loki, but a line copied into a ticket or terminal arrives without
-	// them.
+	// Keep the service and build in each log line so a copied message
+	// still identifies its source without Loki labels.
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(
 		"service", "{{ .Name }}",
 		"team", "{{ .Team }}",
@@ -56,8 +49,7 @@ func main() {
 	if port == "" {
 		port = "{{ .Port }}"
 	}
-	// govulncheck flags the missing ReadHeaderTimeout specifically; the
-	// rest bound the Slowloris shape.
+	// Limit how long slow clients can hold a connection open.
 	srv := &http.Server{
 		Addr:              "0.0.0.0:" + port,
 		Handler:           h,
@@ -67,8 +59,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	// Draining inside terminationGracePeriodSeconds is what makes a
-	// rollout invisible to callers.
+	// Give active requests up to 20 seconds to finish within the default
+	// 30-second pod termination grace period.
 	idle := make(chan struct{})
 	go func() {
 		sig := make(chan os.Signal, 1)

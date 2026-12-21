@@ -1,29 +1,20 @@
-// Production build: one file, no node_modules. Locally the service runs
-// `node server.ts` directly; the image runs a bundle because inlining
-// dependencies lets this service depend on a generated client in a
-// sibling directory via `file:` - a symlinked sibling cannot be copied
-// into an image, an inlined one does not need to be.
-//
-// The two paths are a real cost, so CI runs the BUNDLE, not just builds it.
+// Docker copies dist/server.js into the image without node_modules.
+// Bundle local file: clients so the image needs no sibling directories.
+// CI starts the bundle and checks /healthz.
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  // When a service depends on a generated client via `file:`, node_modules
-  // holds a symlink to the real path. Without this, Rollup resolves the
-  // client's own imports from that real path, walks up looking for
-  // node_modules, finds none, and fails on the client's own dependencies.
-  // Node's own runtime needs the same via --preserve-symlinks in the start
-  // script. Harmless when there is no file: dependency.
+  // Resolve a linked client's imports from its path in the service's
+  // node_modules so it can find dependencies installed here.
   resolve: {
     preserveSymlinks: true,
   },
   build: {
     ssr: true,
-    // Matches the distroless runtime so Vite does not downlevel syntax.
+    // Target Node.js 22 syntax. The runtime image uses Node.js 24.
     target: 'node22',
     outDir: 'dist',
-    // Sourcemap doubles the image's only layer for a trace pointing at
-    // inlined code.
+    // The image copies server.js alone, without a separate map.
     sourcemap: false,
     rollupOptions: {
       input: 'server.ts',
@@ -32,13 +23,12 @@ export default defineConfig({
         entryFileNames: 'server.js',
         inlineDynamicImports: true,
       },
-      // node: builtins stay external - they ARE the runtime.
+      // Node provides its own built-in modules.
       external: [/^node:/],
     },
   },
   ssr: {
-    // Without this Vite externalises dependencies and the image needs
-    // node_modules after all.
+    // Bundle dependencies that Vite would otherwise leave external.
     noExternal: true,
   },
 })

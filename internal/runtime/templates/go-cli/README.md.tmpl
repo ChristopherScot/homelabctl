@@ -4,7 +4,7 @@ Owned by {{ .Team }}.
 
 ## Usage
 
-TODO — what this tool does, and the commands it offers.
+TODO (describe the tool and give an example command).
 
 ```sh
 make run ARGS='--help'
@@ -13,30 +13,37 @@ make run ARGS='--help'
 ## Build
 
 ```sh
-make build            # compile
-make run ARGS='...'   # run without installing
+make build                # writes ./{{ .BinaryName }}
+make run ARGS='version'   # run from source
 ```
 
-Releases are built by CI and published to GitHub Releases. Released builds
-check on every launch, install updates, and run the original command on the
-new version. Arguments, working directory, environment, and terminal input/output
-are preserved.
-
-Checks time out after 5 seconds; downloads after 2 minutes. Failed checks or
-installs report to stderr and let the current version continue. Development
-builds skip updates. `{{ .Name }} update --check` checks without installing.
+Put project-specific targets in `Makefile.local`. The Makefile includes it
+if it exists.
 
 ## Testing
 
 ```sh
-make test             # api.NewClient guard, go vet, go test -race. What CI runs.
+make test
 ```
 
-Add a service's own setup to `Makefile.local`. It is not generated, so
-it survives a regenerate.
+CI runs the same target. It checks for direct calls to `api.NewClient`
+outside tests and `api/`, runs `go vet`, then tests with the race detector.
 
 ## Deploy
 
-Not deployed — this is a binary people install, not a service. CI
-attaches one per platform to a GitHub Release when the version in
-`VERSION` changes.
+Set the first line of `VERSION` to the next version, such as `v0.2.0`.
+On `main`, CI checks GitHub Releases for {{ if .PathFilter }}`{{ .Name }}/v0.2.0`{{ else }}`v0.2.0`{{ end }}.
+If the release is missing, CI publishes archives for macOS and Linux
+on amd64 and arm64, along with `checksums.txt`.
+
+Released builds check for updates before running your command.
+After installing a newer release, the new binary runs with the same
+arguments, working directory and terminal streams. It inherits the
+environment, with a one-use marker to skip a second update check.
+
+The check times out after 5 seconds and the download after 2 minutes.
+If the automatic check, download or installation fails, the current
+binary reports the error on stderr and continues. If the restart fails,
+the command stops. Development builds skip updates.
+
+To check without installing, run `{{ .Name }} update --check`.

@@ -4,147 +4,90 @@ Owned by {{ .Team }}.
 
 ## Usage
 
-TODO — what this API is for, and who calls it.
+TODO (describe the API and show an example request).
 
-{{ if .Spec -}}
-## The spec is the source of truth
-
-`openapi.yml` describes this API. Everything else is generated from it:
-
-| path | what | regenerate with |
-|---|---|---|
-| `api/oas_*.go` | server interface, types, validation, Go client | `homelabctl regen` |
-| `clients/ts/generated/` | TypeScript client and types | `homelabctl regen` |
-
-**Change the API in `openapi.yml`, never in Go.** Add a path, run
-`homelabctl regen`, and the build will fail until you write the handler:
-
-```
-service does not implement api.Handler (missing method GetThing)
-```
-
-That is the point — the code cannot drift from the spec, because it will
-not compile if it does. CI runs `homelabctl regen` and fails on a diff, so
-a spec change cannot merge without the code that matches it.
-
-## Layout
-
-```
-openapi.yml          the API contract
-main.go              process lifecycle: logging, timeouts, shutdown
-server.go            handlers, metrics middleware, route mounting
-api/                 generated, plus two files that are not:
-  client.go            timeouts, retries, circuit breaking
-  paging.go            cursor iteration as a range loop
-clients/ts/          the TypeScript client
-deploy/              Kubernetes manifests, rendered from config.yaml
-config.yaml          what this service is, for homelabctl
-```
-
-An operation gets a typed iterator when its spec says it pages:
-add `x-oapi-gen-pagination: {}` to the operation in `openapi.yml`.
-Without it the generic helpers in `paging.go` are still there, but
-nothing wraps that operation.
-
-`server.go` is the seam: a service whose shape the spec cannot express - a
-reverse proxy, say - replaces that one file with a hand-written
-`handler()`, and everything else stays as generated. Its header lists what
-a replacement has to keep.
-
-`api/client.go` and `api/paging.go` are hand-written and live in `api/` on
-purpose: a consumer imports that package, and getting the protocol client
-without the defaults would be worse than useless.
-
-{{ else -}}
-## Adding an API contract
-
-Write your routes in `server.go`. To add a spec later, set `spec: true`
-in `config.yaml` and run `make regen`. It creates a starter `openapi.yml`
-if missing and generates the server interface and clients. Edit the spec
-to match your routes and rerun `make regen`. Your handlers and workflow
-stay in place.
-
-{{ end -}}
 ## Build
 
 ```sh
-make build                       # compile
-make run                         # PORT={{ .Port }} by default
-wgo run .                        # the same, restarted on every save
-make regen                       # after enabling or editing the spec
+make build            # compile ./{{ .BinaryName }}
+make run              # listen on port {{ .Port }} unless PORT is set
+```
+
+To restart on file changes, install `wgo` and run it from this directory.
+
+```sh
+go install github.com/bokwoon95/wgo@latest
+wgo run .
+```
+
+CI builds a separate Linux binary for the Docker image. If you build the
+image locally, compile `bin/app` for the target platform first.
+
+```sh
+CGO_ENABLED=0 GOOS=linux go build -o bin/app .
+docker build .
 ```
 
 ## Testing
 
 ```sh
-make test                        # api.NewClient guard, go vet, go test -race. What CI runs.
+make test
 ```
 
-Add a service's own setup — a database, a seed step, extra env — to
-`Makefile.local`. It is not generated, so it survives a regenerate.
+CI runs the same target. It checks for direct calls to `api.NewClient`,
+runs `go vet ./...` and tests with the race detector. Put project-specific
+targets in `Makefile.local`.
 
-```sh
-homelabctl check deploy          # deploy manifests and spec problems
-homelabctl diff                  # what would change in the GitOps repo
-```
-
-`wgo` is `go run` with a file watcher, and needs installing once:
-
-```sh
-go install github.com/bokwoon95/wgo@latest
-```
-
-Chosen over air, the more popular option, because it needs no config
-file, creates no `tmp/` directory to gitignore, and prints your
-program's output rather than its own banner. `wgo run .` behaves exactly
-like `go run .`, which is the whole feature.
+The constructor check uses grep, so it also matches comments and misses
+aliased imports. It skips directories named `api` and files ending in
+`_test.go`. Tests can use the bare constructor against an `httptest`
+server when they need to count requests without retries.
 
 {{ if .Spec -}}
-Bump `info.version` in `openapi.yml` when the API changes, then
-`homelabctl regen` — it syncs the version the clients report. CI releases
-both clients on a version change: it tags the repo, which IS the Go
-client's version, and publishes the TypeScript client to npm.
+## Changing the API
 
-```sh
-go get github.com/{{ .Owner }}/{{ .Name }}@v0.2.0
-npm install {{ .NPMPackage }}@0.2.0
-```
+Edit `openapi.yml` and bump `info.version` when the API changes. Run
+`homelabctl regen`, implement new operations in `server.go` and commit the
+generated files with the spec. The compiler checks that `service` implements
+`api.Handler`. A missing method breaks the build.
 
-Go needs no registry — a tag on this repo is a module version. npm has no
-equivalent: `npm install github:owner/repo` reads `package.json` from the
-repository root, which is not where a service in a monorepo lives, so the
-client is published instead.
+| File or directory | What it contains |
+| --- | --- |
+| `main.go` | Logging, timeouts and shutdown |
+| `server.go` | Handlers, metrics and client version checks |
+| `api/oas_*.go` | Generated server interface, types, validation and Go client |
+| `api/client.go` | Generated Go transport with retries and timeouts |
+| `api/paging.go` | Generated helpers for cursor pagination |
+| `clients/ts/` | TypeScript client and npm package |
+| `generate.go` | Your own `//go:generate` directives |
+| `generate_clients.go` | The pinned generator command that `regen` rewrites |
 
-Publishing uses npm trusted publishing (OIDC), so there is no token in
-this repo's secrets. It needs a one-time setup per package, once:
+For an operation with an `after` query parameter, a `nextCursor` field
+and one result array, add `x-oapi-gen-pagination: {}` to generate typed
+iterators. Set `cursor`, `next` or `items` for other pagination layouts.
 
-```sh
-npm trust github {{ .NPMPackage }} \
-  --file publish.yaml --repo {{ .Owner }}/{{ .RepoName }} --allow-publish
-```
+Use `homelabctl regen --check` to check client versions and template
+files without running any generators. CI also runs `homelabctl regen`
+and checks for changes to tracked files.
 
-Note the casing: npm rejects an uppercase scope, and the repository must
-match GitHub's spelling exactly, because npm compares it against the
-OIDC claim literally. A mismatch fails with a 404 naming the package,
-which points nowhere near the owner.
+## Calling this API from Go
 
-Until that exists the publish step fails, which is deliberate: a Go tag
-whose TypeScript counterpart silently never shipped is worse than a red
-build.
-
-## Calling this service
+Import `{{ .Module }}/api` and pass the caller's name as the second
+argument. The generated client sends it in `Client-Name` and reports the
+spec version in `Client-Version`.
 
 ```go
 c, err := api.New(url, "your-service-name")
 ```
 
-The second argument is YOUR service's name, not the one being called: it
-goes out as `Client-Name`, so whoever operates this service can tell who
-is calling.
+Each attempt has a five-second timeout. The client retries eligible
+requests once and skips the retry if `Retry-After` exceeds 30 seconds.
+Use a context deadline to bound the whole call, including any wait.
 
-With no options that gives a 5s timeout, one retry, `Retry-After` obeyed
-up to 30s, and no breaker. One retry rather than five, because five can
-mean five times the traffic to a dependency that is already struggling.
+### Circuit breaking
+
+Circuit breaking is off by default. To enable it and use exponential
+backoff, pass both options.
 
 ```go
 c, err := api.New(url, "your-service-name",
@@ -153,65 +96,92 @@ c, err := api.New(url, "your-service-name",
 )
 ```
 
-`WithBreaker` opens the circuit when half the requests in a ten-second
-window fail, once there have been twenty of them, and lets one through
-every thirty seconds to see whether the dependency is back. A rate
-rather than a run of failures, so a dependency failing two requests in
-every three trips it. Change a figure with `WithBreakerPolicy`:
+The breaker evaluates the final outcome after retries. It ignores
+caller cancellations and HTTP 501 and 505 responses. Once it counts
+20 requests in ten seconds, a failure rate of 50% or more opens the
+circuit. After 30 seconds, it lets one request through to check for
+recovery. To change the threshold, start with the default policy.
 
 ```go
 p := api.DefaultBreakerPolicy()
 p.FailPercent = 80
-c, err := api.New(url, "your-service-name",
-    api.WithPolicy(api.ExponentialRetry{}),
-    api.WithBreakerPolicy(p), // in place of WithBreaker()
-)
+c, err := api.New(url, "your-service-name", api.WithBreakerPolicy(p))
 ```
 
-Not `api.NewClient`: that is ogen's own constructor and installs none of
-the above. If your service was scaffolded by homelabctl, its `make test`
-fails on any mention of `api.NewClient(` in a `.go` file outside a
-directory named `api`.
+### Testing and tracing
 
-`_test.go` is exempt. A test usually wants the opposite of what `api.New`
-installs - no retries, so asserting "one request arrived" counts one, and
-no breaker state carried from the case before - so against an `httptest`
-server the bare constructor is the right call.
-
-### Testing a service that calls this one
-
-`WithTransport` replaces the network, under the retries, so a test can
-answer from memory and still exercise the timeout, the retries and the
-breaker:
+Pass the client to the code that uses it. Tests can supply an
+`http.RoundTripper` that answers from memory while keeping the retry and
+timeout policies in effect.
 
 ```go
 c, err := api.New(url, "your-service-name", api.WithTransport(canned))
 ```
 
-Build the client where the service starts and pass it to whatever
-needs it, rather than reaching for a package-level one: a test can
-then hand over its own.
-
-### Tracing
-
-`WithTransport` takes any `http.RoundTripper`, which is the seam
-OpenTelemetry's instrumentation plugs into:
+For OpenTelemetry tracing, wrap the transport. Retries happen above it,
+so each attempt gets its own span.
 
 ```go
 api.WithTransport(otelhttp.NewTransport(http.DefaultTransport))
 ```
 
-Retries live above the transport, so a retried request produces one
-span per attempt rather than one span with a retry count.
+## Releasing clients
+
+After a push to `main` passes the build, CI creates the repository tag
+`v<info.version>` if it doesn't exist.
+{{ if .PathFilter }}
+This Go module lives under `{{ .PathFilter }}/`. Go requires a
+[directory-prefixed tag](https://go.dev/ref/mod#vcs-version) such as
+`{{ .PathFilter }}/v0.2.0` to release it. The build workflow only
+creates the repository tag, so tag the module separately.
+{{ end }}
+To publish the TypeScript client, configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+for the package. Keep the npm scope lowercase and match the spelling of
+the GitHub owner and repository.
+
+```sh
+npm trust github {{ .NPMPackage }} \
+  --file publish.yaml --repo {{ .Owner }}/{{ .RepoName }} --allow-publish
+```
+
+After CI tags the release, run `publish.yaml` manually in GitHub Actions.
+It listens for `v*` tag pushes, but CI uses `GITHUB_TOKEN`. GitHub
+[skips push workflows triggered by that token](https://docs.github.com/en/actions/concepts/security/github_token).
+Each run checks every `clients/ts` package in the repository and skips
+versions already on npm.
+
+Once both clients are available, callers can install a specific version.
+
+```sh
+go get {{ .Module }}/api@v0.2.0
+npm install {{ .NPMPackage }}@0.2.0
+```
+
+{{ else -}}
+## Adding an API contract
+
+Register routes in `server.go`. To add an OpenAPI spec later, set
+`spec: true` in `config.yaml` and run `make regen`. It creates a starter
+`openapi.yml` if missing and generates a server interface and clients.
+
+Edit the spec to match your routes, then rerun `make regen`. Your
+handlers and workflow stay in place. To use the generated router,
+implement `api.Handler` and mount it in `handler()`. Add generation
+checks and client release steps to CI separately.
 
 {{ end -}}
 ## Deploy
 
-Push to main. CI builds the image; argocd-image-updater sees the new digest
-and commits it to the homelab repo; ArgoCD syncs it. No homelab credential
-lives in this repo.
+Edit `config.yaml` and run `homelabctl render` to update the files in
+`deploy/{{ .Name }}/`. Use `patches` in the config to customize resources
+by kind. Commit the config and rendered files together.
 
-`deploy/` is rendered from `config.yaml`. Adjust it with `patches` there,
-keyed by resource kind, rather than editing the manifests — a patch merges
-into what the tool generates, so later convention changes still reach this
-service.
+```sh
+homelabctl diff           # compare a fresh render with local files in deploy/
+homelabctl check deploy   # validate the manifests
+homelabctl status         # check Argo CD sync and health with cluster access
+```
+
+When the build passes on `main`, CI pushes the image to GHCR.
+For services registered with Argo CD, Image Updater tracks the image
+digest and Argo CD syncs the deployment.

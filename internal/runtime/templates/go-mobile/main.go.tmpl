@@ -1,18 +1,12 @@
 // {{ .Name }}
 package main
 
-// A Gio app: one Go binary that builds for a phone and for your desktop.
+// Run this Gio app on the desktop with `go run .` or build an Android
+// package with `make apk`.
 //
-// THIS WHOLE REPO IS YOURS. Nothing rewrites these files after `init`.
-// Two couplings survive that:
-//
-//   - VERSION drives releases: CI publishes only when its first line
-//     changes on main, tagging what it says and attaching the APK.
-//   - The app id ({{ .AppID }}) is Android's identity for this app.
-//     Change it and a phone treats the next build as a separate app,
-//     installed beside the old one.
-//
-// Run it on your desktop with `go run .`.
+// THIS WHOLE REPO IS YOURS. CI reads the first line of VERSION for the
+// release tag. Keep the app ID ({{ .AppID }}) stable so Android
+// recognizes the next build as the same app.
 
 import (
 	"log"
@@ -28,7 +22,7 @@ import (
 	"gioui.org/widget/material"
 )
 
-// version is set at build time via ldflags.
+// The APK build sets version with -ldflags.
 var version = "dev"
 
 func main() {
@@ -40,8 +34,8 @@ func main() {
 		}
 		os.Exit(0)
 	}()
-	// app.Main blocks forever and must run on the main goroutine: on
-	// Android and iOS it IS the platform's UI thread.
+	// Gio needs the main thread for platform events. On Android,
+	// app.Main returns control to the system.
 	app.Main()
 }
 
@@ -64,8 +58,7 @@ func loop(w *app.Window) error {
 	}
 }
 
-// ui is the app's state. Gio is immediate mode: layout runs every frame
-// and draws whatever this holds.
+// ui holds the counter and button state between frames.
 type ui struct {
 	count  int
 	button widget.Clickable
@@ -74,8 +67,7 @@ type ui struct {
 func newUI() *ui { return &ui{} }
 
 func (u *ui) layout(gtx layout.Context, th *material.Theme) layout.Dimensions {
-	// Clicked() consumes the event on read; asking twice in one frame
-	// reports one click as two.
+	// Clicked consumes one click per call. Count all clicks queued for this frame.
 	for u.button.Clicked(gtx) {
 		u.count++
 	}

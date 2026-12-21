@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Rewrite an APK so its native libraries are STORED and page-aligned.
+"""Store native libraries uncompressed at 16 KB boundaries in the APK.
 
-Android mmaps native libraries out of the APK, so a compressed one
-cannot be loaded. `zipalign -p` alone is not enough: it leaves
-compressed entries alone. The entry has to be rewritten as STORED first.
-The caller re-signs afterwards.
+This lets Android map the libraries from the ZIP archive. Aligning the
+archive alone leaves compressed entries compressed. Sign the result
+before installing it.
 """
 import shutil
 import struct
@@ -20,7 +19,7 @@ def repack(src_path, dst_path):
     with zipfile.ZipFile(dst_path, "w") as out:
         for info in src.infolist():
             base = info.filename.rsplit("/", 1)[-1]
-            # Signatures are invalidated by rewriting; the caller signs again.
+            # Drop the old signatures because repacking invalidates them.
             if info.filename.startswith("META-INF/") and (
                 base == "MANIFEST.MF"
                 or base.endswith(".SF")
@@ -37,7 +36,7 @@ def repack(src_path, dst_path):
 
             if info.filename.endswith(".so"):
                 zi.compress_type = zipfile.ZIP_STORED
-                # Pad so the DATA - not the header - lands on a page boundary.
+                # Pad the header so library data starts on a page boundary.
                 header = out.fp.tell() + 30 + len(zi.filename.encode())
                 zi.extra = b"\0" * ((-header) % PAGE)
                 stored += 1

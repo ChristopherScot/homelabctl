@@ -4,9 +4,7 @@
           cache: true
           cache-dependency-path: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.sum
 
-      # Gio links against X11 and Wayland to build for desktop, and the
-      # runner has neither. Without these the build fails on a missing
-      # C header, which reads like a Go problem and is not.
+      # The desktop build needs C headers for X11, Wayland and graphics libraries.
       - name: Install Gio's desktop build dependencies
         run: |
           sudo apt-get update
@@ -15,10 +13,7 @@
             libxkbcommon-dev libxkbcommon-x11-dev libgles2-mesa-dev \
             libegl1-mesa-dev libffi-dev libxcursor-dev libvulkan-dev
 
-      # make test, not the commands themselves: the Makefile says it
-      # runs "what CI runs", and that is only true if this IS it. Two
-      # copies of the same command drift, and the one that drifts is
-      # whichever nobody is looking at.
+      # Keep the checks in the Makefile so developers can run them locally.
       - name: Test
         run: make test
 

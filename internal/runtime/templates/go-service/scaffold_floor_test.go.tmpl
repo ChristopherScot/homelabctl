@@ -1,7 +1,6 @@
 package main
 
-// Tests the client floor backed by MIN_VERSION. Delete this file when a
-// service drops the floor; the minVersion package variable goes with it.
+// Remove these tests if you remove the MIN_VERSION check from server.go.
 
 import (
 	"net/http"
@@ -9,9 +8,7 @@ import (
 	"testing"
 )
 
-// The client floor, off unless MIN_VERSION is set. Every FAIL OPEN case
-// matters more than the refusal - the kubelet, Alloy and curl all send
-// no version.
+// Scripts and probes can omit Client-Version, even when MIN_VERSION is set.
 func TestClientFloor(t *testing.T) {
 	for _, tc := range []struct {
 		name, floor, sent string
@@ -47,7 +44,6 @@ func TestClientFloor(t *testing.T) {
 	}
 }
 
-// A raised floor must not crash-loop probes.
 func TestProbesSurviveAnImpossibleFloor(t *testing.T) {
 	old := minVersion
 	minVersion = "99.99.99"
@@ -69,8 +65,8 @@ func TestProbesSurviveAnImpossibleFloor(t *testing.T) {
 	}
 }
 
-// A version is sent on purpose: without one, fail-open would pass
-// whether or not /metrics is excluded.
+// Send an old version. Without the header the request would pass
+// even if /metrics used the same check as the API.
 func TestMetricsIsOutsideTheFloor(t *testing.T) {
 	old := minVersion
 	minVersion = "9.9.9"

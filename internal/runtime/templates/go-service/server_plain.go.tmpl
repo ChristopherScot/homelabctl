@@ -1,18 +1,8 @@
 package main
 
-// Specless variant, scaffolded by `homelabctl init --no-spec` for a
-// service whose shape openapi cannot usefully express - a proxy, a
-// websocket endpoint, anything serving HTML or wanting a catch-all.
-// There is no openapi.yml, no generated api/ and no clients.
-//
-// This file is YOURS to edit. Two things below are load-bearing:
-//
-//   - /healthz exists here because nothing else creates it. Without it
-//     the readinessProbe hits a pod that never becomes ready.
-//   - metrics are labelled by ROUTE PATTERN, never by request path.
-//     Without a generated router rejecting unrouted paths, a raw URL as
-//     a label is unbounded cardinality and writes caller-controlled
-//     strings into the monitoring stack.
+// Register routes in handler(). The default probes use /healthz.
+// Pass a fixed name or route pattern to observe. Raw paths can expose
+// tokens and create a new time series for each ID.
 
 import (
 	"encoding/json"
@@ -42,8 +32,8 @@ var (
 	}, []string{"route", "method"})
 )
 
-// statusRecorder captures the status code, which http.ResponseWriter
-// does not expose after the fact.
+// statusRecorder captures explicit status codes because ResponseWriter
+// has no getter. The default is 200 for handlers that only call Write.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -54,13 +44,11 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// observe takes the route name as an argument rather than reading the
-// request path, so a label can only ever be a string written in this file.
+// observe checks the client version before logging and measuring a handler call.
 func observe(route string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if tooOld(req) {
-			// 410 Gone, not 429: generated clients retry 429 and 5xx and
-			// nothing else, so 410 stops them dead.
+			// Generated clients skip retries on 410.
 			slog.Warn("refusing a client below the floor",
 				"route", route,
 				"client", clientName(req),
@@ -85,29 +73,24 @@ func observe(route string, next http.HandlerFunc) http.HandlerFunc {
 			"status", rec.status,
 			"client", clientName(req),
 			"client_version", req.Header.Get(ClientVersionHeader),
-			// Float milliseconds: elapsed.Milliseconds() truncates and a
-			// handler serving from memory logs duration_ms=0.
+			// Keep sub-millisecond durations visible.
 			"duration_ms", float64(elapsed.Nanoseconds())/1e6)
 	}
 }
 
-// No X- prefix: RFC 6648 deprecated it in 2012.
+// Generated clients identify the caller and its API version.
 const (
 	ClientNameHeader    = "Client-Name"
 	ClientVersionHeader = "Client-Version"
 )
 
-// minVersion is the oldest client this service answers, from MIN_VERSION.
-// Empty means no floor. Read at startup rather than compiled in, so
-// raising the floor is a config edit and a restart. If you drop this
-// floor, also delete scaffold_floor_test.go.
+// Set MIN_VERSION and restart the process to change the oldest
+// supported client version. Leave it empty to disable the check.
 var minVersion = os.Getenv("MIN_VERSION")
 
-// tooOld reports whether a caller is below the floor. FAILS OPEN on
-// unparseable versions and on a caller that sends no version - those are
-// curl, probes and scripts, not the stale client this exists to stop.
-//
-// Clients report a bare semver (npm forbids the leading v).
+// tooOld allows requests with a missing or invalid version and skips
+// the check if the minimum is invalid. Go's semver package requires
+// a leading v, which clients built from the starter spec omit.
 func tooOld(r *http.Request) bool {
 	if minVersion == "" {
 		return false
@@ -123,7 +106,8 @@ func tooOld(r *http.Request) bool {
 	return semver.Compare(got, floor) < 0
 }
 
-// clientName returns "unknown" rather than sniffing the user agent.
+// clientName relies on Client-Name. A User-Agent may identify a
+// library shared by several services.
 func clientName(r *http.Request) string {
 	if n := r.Header.Get(ClientNameHeader); n != "" {
 		return n
@@ -142,14 +126,13 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 
-	// The default probes and the starter API contract use /healthz.
-	// Deliberately NOT wrapped in observe: the kubelet probes it every
-	// few seconds, which would bury real traffic.
+	// Keep probes and scrapes outside observe to skip version checks,
+	// request logs and HTTP metrics.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// The deployment's scrape annotation points here.
+	// With metrics enabled, the deployment points scrapers here.
 	mux.Handle("GET /metrics", promhttp.Handler())
 
 	mux.HandleFunc("GET /{$}", observe("root", func(w http.ResponseWriter, _ *http.Request) {

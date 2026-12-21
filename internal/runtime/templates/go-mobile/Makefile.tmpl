@@ -1,6 +1,6 @@
 # {{ .Name }}
 #
-# Include Makefile.local for service-specific setup; it survives regenerate.
+# Put project-specific targets in Makefile.local.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -21,18 +21,17 @@ endif
 
 TARGET ?= desktop
 
-# Changing APPID makes it a DIFFERENT app to Android, so an install sits
-# beside the old one rather than upgrading it.
+# Keep APPID stable for upgrades. A new ID installs a separate app.
 APPID   ?= {{ .AppID }}
 APPNAME ?= {{ .Title }}
 MINSDK  ?= 31
 
-# Android's integer versionCode must increase on every release or a phone
-# refuses the upgrade as a downgrade.
+# Increase VERSION_CODE for each release. Android treats a lower value
+# as a downgrade.
 VERSION_CODE ?= 1
 VERSION      ?= $(shell head -n1 VERSION 2>/dev/null || echo v0.0.1)
 
-# Newest build-tools installed; pinning here would break on a runner bump.
+# Pick the newest installed build tools unless the caller specifies a path.
 BUILD_TOOLS ?= $(shell ls -d "$(ANDROID_HOME)"/build-tools/* 2>/dev/null | sort -V | tail -1)
 APKSIGNER   ?= $(BUILD_TOOLS)/apksigner
 KEYSTORE    ?= $(HOME)/.android/debug.keystore
@@ -40,14 +39,12 @@ KEYSTORE    ?= $(HOME)/.android/debug.keystore
 .PHONY: build
 build: build-$(TARGET)
 
-# `go build ./...` compiles every package and throws the binary away, so
-# -o and the package are load-bearing.
+# Name the output so make clean can remove the binary.
 .PHONY: build-desktop
 build-desktop:
 	go build -o {{ .BinaryName }} .
 
-# gogio wants major.minor.patch.versioncode - FOUR components. Three is
-# rejected with an error that does not say which one is missing.
+# gogio expects major.minor.patch.versioncode, without the leading v.
 .PHONY: build-apk
 build-apk: apk-tools
 	@command -v gogio >/dev/null || go install gioui.org/cmd/gogio@latest
@@ -57,10 +54,8 @@ build-apk: apk-tools
 		-o {{ .Name }}.raw.apk .
 	@$(MAKE) --no-print-directory repack
 
-# Rewrite native libraries as STORED and 16 KB aligned, then re-sign.
-# gogio deflates them and Android mmaps a .so straight out of the APK, so
-# a compressed one cannot be installed. `zipalign -p 16` alone does NOT
-# fix it: it leaves compressed entries alone.
+# Store native libraries uncompressed on 16 KB boundaries so Android
+# can map them from the APK. Repacking invalidates the old signature.
 .PHONY: repack
 repack:
 	@python3 repack_apk.py {{ .Name }}.raw.apk {{ .Name }}.aligned.apk
@@ -82,8 +77,7 @@ repack:
 	@python3 check_apk.py {{ .Name }}.apk
 	@echo "built {{ .Name }}.apk ($(VERSION))"
 
-# Report missing tools up front, or the build reaches apksigner and fails
-# with "command not found" that says nothing about the Android SDK.
+# Check the SDK path, build tools, Java and Python before invoking gogio.
 .PHONY: apk-tools
 apk-tools:
 	@fail=0; \
@@ -96,21 +90,12 @@ apk-tools:
 	command -v python3 >/dev/null || { echo "no python3 - needed to repack the APK"; fail=1; }; \
 	[ $$fail = 0 ] || exit 1
 
-# The grep refuses ogen's api.NewClient; its message says why. It
-# matches api.NewClient( as a whole token, so otherapi.NewClient(
-# passes, in any .go file, comments included; skips every directory
-# named api because that is where NewClient is defined; and lets an
-# aliased import slip past. Only "no match" passes: a grep that could
-# not run is not a check that found nothing.
+# Check for api.NewClient( in Go code and comments. The pattern skips
+# otherapi.NewClient( and misses calls through an import alias. Ignore
+# api/ (generated code) and tests, where retries can skew request counts
+# and the circuit breaker can carry state between cases.
 #
-# _test.go is exempt. A test wants the opposite of what api.New gives
-# it: no retries, so asserting "one request arrived" counts one, and
-# no breaker state carried between cases. Pointed at an httptest
-# server those are the right defaults, so the bare constructor is the
-# honest call there rather than a policy argument written to defeat
-# the resilience the guard exists to install.
-#
-# -race matches CI.
+# grep exits 1 for no matches. Treat errors running grep as failures.
 .PHONY: test
 test:
 	@grep -rnE --include='*.go' --exclude='*_test.go' --exclude-dir=api '(^|[^[:alnum:]_])api\.NewClient\(' . ; \
@@ -130,7 +115,7 @@ run:
 apk:
 	@$(MAKE) --no-print-directory build TARGET=apk
 
-# gogio needs JDK 17+.
+# Compare the Java version with CI (JDK 17).
 .PHONY: apk-check
 apk-check:
 	@java -version 2>&1 | head -1

@@ -1,19 +1,13 @@
-// TypeScript, run directly: Node strips types at load time, so there is
-// no build step locally and the distroless image needs nothing extra.
-// Stripping is not checking - `npm run typecheck` verifies these types
-// and CI runs it before the tests.
-//
-// Few annotations, deliberately: Fastify infers request, reply and
-// hook parameters from the route they attach to.
+// Node.js runs server.ts from source by stripping types. CI checks
+// them with tsc before testing and runs the Vite bundle against /healthz.
+// Fastify infers request, reply and hook parameters from each route.
 import Fastify, { LogController } from 'fastify'
 import { collectDefaultMetrics, Counter, Histogram, register } from 'prom-client'
 
 const port: number = Number(process.env.PORT || '{{ .Port }}')
 
-// Matches what go-service's slog emits (ISO-8601 `time`, uppercase
-// `level`, `msg`), so one Loki query works against either runtime.
-// Bindings put service, team and version on every line for lines that
-// leave Loki's label context.
+// Match the Go logger's time, level and msg fields for Loki queries.
+// Include the service, team and version so a copied line identifies its build.
 const app = Fastify({
   logger: {
     level: process.env.LOG_LEVEL || 'info',
@@ -26,9 +20,7 @@ const app = Fastify({
     formatters: {
       level: (label: string) => ({ level: label.toUpperCase() }),
     },
-    // Fastify's listening lines are silenced by returning an empty
-    // message from listenTextResolver; drop those here so they do not
-    // appear as blank entries.
+    // Discard the empty messages that listenTextResolver returns.
     hooks: {
       logMethod(this: unknown, args: unknown[], method: (...a: unknown[]) => void) {
         if (args[0] === '') return
@@ -36,9 +28,8 @@ const app = Fastify({
       },
     },
   },
-  // Fastify's own per-request lines duplicate the onResponse hook below
-  // and log the raw url. disableRequestLogging is deprecated in 5 and
-  // goes away in 6, so route through LogController.
+  // Use the onResponse hook for request logs. Fastify's default
+  // request logs would duplicate entries and include raw URLs.
   logController: new LogController({ disableRequestLogging: true }),
 })
 
@@ -56,13 +47,12 @@ const latency = new Histogram({
   labelNames: ['route', 'method'],
 })
 
-// The oldest client this service answers, from MIN_VERSION. Empty means
-// no floor. Read at startup rather than built in, so raising the floor
-// is a config edit and a restart.
+// Set MIN_VERSION and restart the process to change the oldest
+// supported client version. Leave it empty to disable the check.
 export const floor = { minVersion: process.env.MIN_VERSION ?? '' }
 
-// Compare two versions as numbers, lowest part first. Clients send a
-// bare semver (npm forbids the leading v); strip it from the floor too.
+// Compare numeric components in major, minor, patch order. Both
+// versions can start with v.
 function below(got: string, floor: string): boolean {
   const parts = (v: string) => v.replace(/^v/, '').split('.').map(Number)
   const a = parts(got)
@@ -76,11 +66,9 @@ function below(got: string, floor: string): boolean {
   return false
 }
 
-// 410 Gone, not 429: generated clients retry 429 and 5xx and nothing
-// else, so 410 stops them dead. FAILS OPEN on missing or unparseable
-// versions - that is the kubelet, Alloy, curl and scripts. /metrics and
-// /healthz are skipped outright: blocking a probe would turn a client
-// problem into an outage.
+// Generated clients skip retries on 410. Allow requests if either
+// version is missing or below() cannot compare them. Exempt /healthz
+// and /metrics so the version check cannot block probes or scrapes.
 app.addHook('onRequest', (request, reply, done) => {
   const route = request.routeOptions?.url ?? 'other'
   if (!floor.minVersion || route === '/metrics' || route === '/healthz') {
@@ -99,14 +87,12 @@ app.addHook('onRequest', (request, reply, done) => {
   reply.code(410).send({ message: 'this client is too old; reload or upgrade' })
 })
 
-// The route label is the matched ROUTE PATTERN, never the raw url - a
-// path can carry a token or an id and this reaches both the log
-// aggregator and a metric label (unbounded cardinality in Prometheus).
+// Use the route pattern or "other" for logs and metrics. Raw paths
+// can expose tokens and create a new time series for each ID.
 app.addHook('onResponse', (request, reply, done) => {
   const route = request.routeOptions?.url ?? 'other'
 
-  // Alloy scrapes /metrics every 15s and the kubelet probes /healthz
-  // as often; logging those buries real traffic.
+  // Exclude probes and scrapes from request logs and HTTP metrics.
   if (route !== '/metrics' && route !== '/healthz') {
     const seconds = reply.elapsedTime / 1000
     requests.inc({ route, method: request.method, status: reply.statusCode })
@@ -115,7 +101,7 @@ app.addHook('onResponse', (request, reply, done) => {
       method: request.method,
       route,
       status: reply.statusCode,
-      // Not rounded: Math.round on a sub-millisecond handler logs 0.
+      // Preserve sub-millisecond durations.
       duration_ms: reply.elapsedTime,
     }, 'request')
   }
@@ -124,14 +110,13 @@ app.addHook('onResponse', (request, reply, done) => {
 
 app.get('/healthz', async (_request, reply) => reply.type('text/plain').send('ok\n'))
 
-// The deployment annotates this pod for scraping here.
+// With metrics enabled, the deployment points scrapers here.
 app.get('/metrics', async (_request, reply) =>
   reply.type(register.contentType).send(await register.metrics()))
 
 app.get('/', async (_request, reply) => reply.type('text/plain').send('{{ .Name }}\n'))
 
-// Draining inside terminationGracePeriodSeconds is what makes a rollout
-// invisible to callers.
+// Wait for Fastify to close before exiting on a shutdown signal.
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, async () => {
     app.log.info('shutting down')
@@ -140,16 +125,12 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   })
 }
 
-// Exported so a test can use app.inject() against the real routes and
-// hooks without binding a port.
+// Tests call app.inject() to exercise routes and hooks without binding a port.
 export { app }
 
 async function start(): Promise<void> {
   try {
-    // Fastify logs a listening line itself, unconditionally and once
-    // per bound address - `0.0.0.0` expands to every interface.
-    // listenTextResolver returns '' and the logger drops empty
-    // messages, leaving the one line below.
+    // Suppress per-address messages and log one startup line below.
     await app.listen({ port, host: '0.0.0.0', listenTextResolver: () => '' })
     app.log.info({ addr: ':' + port }, 'started')
   } catch (err) {
@@ -158,10 +139,8 @@ async function start(): Promise<void> {
   }
 }
 
-// Both extensions: locally `node server.ts`, in the image `node
-// server.js` (Vite bundled). Checking only the source extension makes
-// the bundle start nothing and exit 0 - a container that looks like it
-// ran and stopped rather than a guard that did not match.
+// Start from either the TypeScript source or the bundled JavaScript.
+// Importing the app from a test should leave the port free.
 const entry = process.argv[1] ?? ''
 if (entry.endsWith('server.ts') || entry.endsWith('server.js')) {
   await start()

@@ -1,6 +1,6 @@
 # {{ .Name }}
 #
-# Include Makefile.local for service-specific setup; it survives regenerate.
+# Put project-specific targets in Makefile.local.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -24,19 +24,14 @@ endif
 
 .PHONY: deps
 deps: client node_modules
-# Order-only: under `make -j` an unordered prerequisite list lets the
-# service install while the client is mid-build, resolving `main` into
-# a half-written dist/.
+# Under make -j, finish the client build before npm install. The
+# order-only prerequisite avoids reinstalling on every client build.
 node_modules: package.json | client
 	npm install
 	@touch node_modules
 
-# Builds a generated client before tsc looks for it; the script says
-# how, and the Dockerfile runs the same one.
-#
-# A prerequisite of deps rather than of node_modules, because CI runs
-# `npm ci` itself before `make test`. node_modules then already exists,
-# that target is satisfied, and anything hanging off it never runs.
+# Build local packages even if CI has already run npm ci and the
+# node_modules directory is up to date. Docker uses the same script.
 .PHONY: client
 client:
 	@sh scripts/build-clients.sh
@@ -54,8 +49,8 @@ test: deps
 run: deps
 	npm start
 
-# What the image runs, from an empty directory - the image copies only
-# dist/server.js, so a file read at runtime resolves here and 500s.
+# Copy just the bundle to a fresh directory to catch dependencies
+# on files missing from the runtime image.
 .PHONY: run-dist
 run-dist: build
 	@tmp=$$(mktemp -d) && cp dist/server.js "$$tmp/" && cd "$$tmp" && PORT=$(PORT) node server.js

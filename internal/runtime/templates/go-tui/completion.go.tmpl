@@ -9,8 +9,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// completionInstallCmd appends the completion hook to a shell rc file.
-// Idempotent: it looks for the line before appending.
+// completionInstallCmd adds the hook to a Bash or Zsh startup file if
+// missing. For fish, it prints the command to create a completion file.
 func completionInstallCmd(binary string) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{

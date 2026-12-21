@@ -1,18 +1,9 @@
 package main
 
-// The seam. A service whose shape openapi cannot express (proxy,
-// websocket, catch-all) replaces THIS file with a hand-written handler()
-// and keeps main.go, api/client.go, the Dockerfile and every manifest.
-//
-// A replacement must:
-//
-//   - keep the signature `func handler() (http.Handler, error)`.
-//   - serve /metrics itself, or deployment.yaml's scrape annotation
-//     points at a 404.
-//   - record to `requests` and `latency` below, or delete them: they are
-//     registered at init, so ignoring them exports two permanently-empty
-//     metric families and a dashboard on http_requests_total flatlines
-//     instead of disappearing.
+// For a proxy or WebSocket service, you can replace the generated router
+// here. Keep func handler() (http.Handler, error), the configured probe
+// paths and /metrics. Record requests and latency in the new handler
+// or remove the unused collectors.
 
 import (
 	"context"
@@ -32,8 +23,8 @@ import (
 	"{{ .Module }}/api"
 )
 
-// Labelled by the spec's operation ID: ogen guarantees it is non-empty
-// and it is bounded by the API, not by caller-controlled path segments.
+// Operation IDs bound the number of label values. Raw paths can expose
+// tokens and create a new time series for each ID.
 var (
 	requests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "http_requests_total",
@@ -58,12 +49,8 @@ func (service) GetRoot(context.Context) (*api.Identity, error) {
 	return &api.Identity{Service: "{{ .Name }}", Version: version}, nil
 }
 
-// NewError renders a handler's error as the spec's Error schema AND logs
-// it. ogen returns the error to the caller but does not log it.
-//
-// Identify the failing line by wrapping at the point it happens:
-//
-//	return nil, fmt.Errorf("fetching user %s: %w", id, err)
+// NewError logs the handler error and returns its text to the caller.
+// Keep secrets and internal details out of the error message.
 func (service) NewError(_ context.Context, err error) *api.ErrorStatusCode {
 	slog.Error("handler failed", "err", err)
 
@@ -73,12 +60,10 @@ func (service) NewError(_ context.Context, err error) *api.ErrorStatusCode {
 	}
 }
 
-// observe logs and measures every request that reaches a known operation.
-// Unrouted requests are rejected by the generated router before this
-// runs, so an arbitrary URL can never become a label.
+// observe measures handler calls. It infers 200 or 500 from the error,
+// so the status label can differ from the final HTTP response.
 func observe(req middleware.Request, next middleware.Next) (middleware.Response, error) {
-	// The kubelet probes /healthz every few seconds; logging that buries
-	// real traffic.
+	// Exclude frequent probe requests from logs and metrics.
 	if req.OperationID == "getHealthz" {
 		return next(req)
 	}
@@ -101,32 +86,24 @@ func observe(req middleware.Request, next middleware.Next) (middleware.Response,
 		"status", status,
 		"client", clientName(req.Raw),
 		"client_version", req.Raw.Header.Get(ClientVersionHeader),
-		// Float milliseconds: elapsed.Milliseconds() truncates to int64
-		// and a handler serving from memory logs duration_ms=0.
+		// Keep sub-millisecond durations visible.
 		"duration_ms", float64(elapsed.Nanoseconds())/1e6)
 	return resp, err
 }
 
-// Header names the generated clients send. Declared here so the server
-// does not depend on the client package to read its own requests.
-// No X- prefix: RFC 6648 deprecated it in 2012.
+// Generated clients identify the caller and its API version.
 const (
 	ClientNameHeader    = "Client-Name"
 	ClientVersionHeader = "Client-Version"
 )
 
-// minVersion is the oldest client this service answers, from MIN_VERSION.
-// Empty means no floor. Read at startup rather than compiled in, so
-// raising the floor is a config edit and a restart. If you drop this
-// floor, also delete scaffold_floor_test.go.
+// Set MIN_VERSION and restart the process to change the oldest
+// supported client version. Leave it empty to disable the check.
 var minVersion = os.Getenv("MIN_VERSION")
 
-// tooOld reports whether a caller is below the floor. FAILS OPEN on
-// unparseable versions and on a caller that sends no version - those are
-// curl, probes and scripts, not the stale client this exists to stop.
-//
-// Clients report a bare semver (npm forbids the leading v), so add it
-// here rather than expecting it on the wire.
+// tooOld lets unversioned requests such as probes through. It also
+// allows requests if either version is invalid. Go's semver package
+// requires a leading v, which clients built from the starter spec omit.
 func tooOld(r *http.Request) bool {
 	if minVersion == "" {
 		return false
@@ -142,8 +119,8 @@ func tooOld(r *http.Request) bool {
 	return semver.Compare(got, floor) < 0
 }
 
-// clientName returns "unknown" rather than sniffing the user agent: an
-// honest gap beats a confident wrong attribution.
+// clientName relies on Client-Name. A User-Agent may identify a
+// library shared by several services.
 func clientName(r *http.Request) string {
 	if n := r.Header.Get(ClientNameHeader); n != "" {
 		return n
@@ -162,17 +139,13 @@ func handler() (http.Handler, error) {
 	return mux, nil
 }
 
-// refuseOldClients turns away callers below the floor before the
-// generated router sees them. Wrapped here rather than inside observe
-// because ogen middleware returns (Response, error) and an error there
-// routes through NewError and becomes a 500.
-//
-// /metrics is outside this: it is the platform's endpoint.
+// refuseOldClients runs before the router so it can send a 410.
+// A plain Go error from observe would go through NewError as a 500.
+// The mux serves /metrics separately.
 func refuseOldClients(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tooOld(r) {
-			// 410 Gone, not 429: generated clients retry 429 and 5xx and
-			// nothing else, so 410 stops them dead.
+			// Generated clients skip retries on 410.
 			slog.Warn("refusing a client below the floor",
 				"client", clientName(r),
 				"client_version", r.Header.Get(ClientVersionHeader),

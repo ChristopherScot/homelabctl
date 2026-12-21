@@ -1,10 +1,9 @@
-# Run make regen to generate the server interface, types and clients.
-# Once your handlers implement the generated interface, the compiler
-# checks that they match this contract.
+# Run make regen after editing the spec. The Go compiler checks that
+# the service in server.go implements the generated api.Handler.
 openapi: 3.0.3
 info:
   title: "{{ .Name }}"
-  # Bump on every API change. The client reports this in Client-Version.
+  # Bump this version when the API changes. Clients send it in Client-Version.
   version: {{ .SpecVersion }}
   description: "{{ .Name }}, owned by {{ .Team }}."
 
@@ -64,9 +63,8 @@ components:
         version:
           type: string
 
-    # A `default` response with this shape lets ogen generate convenient
-    # errors: a handler can return a plain error rather than every
-    # operation defining its own error union.
+    # Sharing this default error response lets handlers return a Go
+    # error. The service's NewError method builds the response.
     Error:
       type: object
       required: [message]
