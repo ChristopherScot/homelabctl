@@ -189,21 +189,11 @@ declare. npm does not install a symlinked package's dependencies, which
 would otherwise fail here naming a file in the OTHER service's
 directory.
 
-One thing `file:` does need, which fails confusingly if missed:
-
-**Preserve symlinks in every resolver.** `resolve.preserveSymlinks: true`
-in each vite config - the SSR one and the browser one - AND
-`--preserve-symlinks` on any `node` script that runs TypeScript directly,
-such as `start` and `dev:fast`.
-
-Resolution otherwise follows the symlink to its real path, walks up from
-`../thatservice/clients/ts/` looking for `node_modules`, finds none, and
-fails. Node realpaths by default; the flag is what turns that off.
-
-Both halves fail silently in CI. Miss the vite side and the tests pass
-while the container build fails. Miss the node side and the tests still
-pass - vitest resolves through vite - while `npm start` is broken for
-anyone running it locally.
+Nothing else needs configuring. Node and vite resolve the client from
+its own directory, which is where `scripts/build-clients.sh` runs
+`npm ci`. A linked package with no `build` script - a shared utils
+package, say - is skipped by that script, so if it has runtime
+dependencies, install them in its own directory as well.
 
 The Dockerfile already supports it: the build context is the REPOSITORY
 root, so the sibling directory is visible, and vite inlines the client
