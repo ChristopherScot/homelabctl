@@ -55,7 +55,7 @@ const Schema = `{
       "examples": ["America/New_York"]
     },
     "namespace": { "type": "string", "description": "Defaults to the service name." },
-    "replicas": { "type": "integer", "minimum": 1, "default": 1 },
+    "replicas": { "type": "integer", "minimum": 1, "default": 1, "description": "Pods to run. With scaleToZero, the most it wakes up to: it runs none while idle." },
     "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 3000 },
     "hardened": {
       "type": "boolean",

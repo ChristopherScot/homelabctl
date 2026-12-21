@@ -60,7 +60,9 @@ type Config struct {
 	TimeZone string `yaml:"timeZone,omitempty"`
 
 	Namespace string `yaml:"namespace,omitempty"`
-	Replicas  int    `yaml:"replicas,omitempty"`
+	// Replicas is how many pods run - or, with ScaleToZero, the most it
+	// wakes up to, since it runs none while idle.
+	Replicas int `yaml:"replicas,omitempty"`
 
 	Image     Image               `yaml:"image,omitempty"`
 	Port      int                 `yaml:"port,omitempty"`
