@@ -245,6 +245,14 @@ func All(c *config.Config, src Source) ([]Output, error) {
 	// no probes and no rollout strategy - a pod that exits on purpose has
 	// nothing to keep ready.
 	for _, f := range selectedFiles(c, src) {
+		if f.path == ScaleToZeroFile {
+			// NOT through add(): patches match by kind, so a Service
+			// patch meant for the app would also land on the interceptor
+			// alias, and an override could drop what wakes the app.
+			// scaleToZeroHolds refuses both rather than ignore them.
+			out = append(out, Output{Path: f.path, Body: f.body(c, imageRef)})
+			continue
+		}
 		add(f.path, f.body(c, imageRef))
 	}
 	// Hand-written manifests, copied verbatim and listed alongside the

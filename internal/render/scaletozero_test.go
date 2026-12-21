@@ -477,3 +477,86 @@ spec:
 		t.Errorf("error does not name the policy to fix: %v", err)
 	}
 }
+
+// Patches and overrides adjust generated files, and scale-to-zero has
+// invariants they could silently break: the interceptor alias must stay
+// an ExternalName Service, nothing may pin the replica count KEDA owns,
+// and every Ingress backend must stay the interceptor. scale-to-zero.yaml
+// takes no patches or override at all; a patch or override elsewhere that
+// breaks an invariant is refused.
+func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
+	// With a waking page, so a ConfigMap exists only in scale-to-zero.yaml.
+	sleepyWithPage := func() *config.Config {
+		c := sleepy()
+		c.ScaleToZero.WakingPage = "waking.html"
+		return c
+	}
+	src := Source{WakingPage: "<p>waking up</p>\n"}
+	plain, err := All(mustConfig(t, sleepyWithPage()), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployment, _ := file(plain, "deployment.yaml")
+	ingress, _ := file(plain, "ingress.yaml")
+	pinned := strings.Replace(deployment, "spec:\n", "spec:\n  replicas: 3\n", 1)
+	direct := strings.ReplaceAll(strings.ReplaceAll(ingress,
+		"name: "+interceptorAlias, "name: svc"), "number: 8080", "number: 80")
+
+	for _, tc := range []struct {
+		name      string
+		patches   map[string]string
+		overrides map[string]string
+		refusal   string // empty: renders
+	}{
+		{name: "a Service patch reaches the app's Service only",
+			patches: map[string]string{"Service": "spec:\n  type: NodePort\n"}},
+		{name: "an Ingress patch that keeps the backend",
+			patches: map[string]string{"Ingress": "metadata:\n  annotations:\n    example.com/x: \"y\"\n"}},
+		{name: "an override of deployment.yaml that leaves replicas to KEDA",
+			overrides: map[string]string{"deployment.yaml": deployment}},
+		{name: "a ConfigMap patch, which only scale-to-zero.yaml could take",
+			patches: map[string]string{"ConfigMap": "metadata:\n  labels:\n    x: y\n"},
+			refusal: "patches.ConfigMap"},
+		{name: "a ScaledObject patch",
+			patches: map[string]string{"ScaledObject": "spec:\n  minReplicaCount: 1\n"},
+			refusal: "patches.ScaledObject"},
+		{name: "an override of scale-to-zero.yaml",
+			overrides: map[string]string{ScaleToZeroFile: "apiVersion: v1\nkind: Service\n"},
+			refusal:   "overrides." + ScaleToZeroFile},
+		{name: "a Deployment patch that pins replicas",
+			patches: map[string]string{"Deployment": "spec:\n  replicas: 2\n"},
+			refusal: "replicas"},
+		{name: "an override of deployment.yaml that pins replicas",
+			overrides: map[string]string{"deployment.yaml": pinned},
+			refusal:   "replicas"},
+		{name: "an Ingress patch that adds a default backend past the interceptor",
+			patches: map[string]string{"Ingress": "spec:\n  defaultBackend:\n    service:\n      name: svc\n      port:\n        number: 80\n"},
+			refusal: "the default backend"},
+		{name: "an override of ingress.yaml that skips the interceptor",
+			overrides: map[string]string{"ingress.yaml": direct},
+			refusal:   "svc.home.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := sleepyWithPage()
+			c.Patches, c.Overrides = tc.patches, tc.overrides
+			outs, err := All(mustConfig(t, c), src)
+			if tc.refusal != "" {
+				if err == nil {
+					t.Fatal("rendered it; scale-to-zero would silently break")
+				}
+				if !strings.Contains(err.Error(), tc.refusal) {
+					t.Errorf("error does not say what to change (%q): %v", tc.refusal, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("refused a harmless adjustment: %v", err)
+			}
+			for _, svc := range objects(t, outs, "Service") {
+				if dig(t, svc, "metadata", "name") == interceptorAlias && dig(t, svc, "spec", "type") != "ExternalName" {
+					t.Errorf("a patch reached the interceptor alias: %v", svc)
+				}
+			}
+		})
+	}
+}

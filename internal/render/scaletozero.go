@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -169,11 +170,140 @@ func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]strin
 	if c.ScaleToZero == nil {
 		return nil
 	}
+	if err := takesNoAdjustment(c, out); err != nil {
+		return err
+	}
 	d, err := deploymentAsApplied(c, out)
 	if err != nil {
 		return err
 	}
+	if d.Spec.Replicas != nil {
+		return fmt.Errorf("scaleToZero: the Deployment sets spec.replicas: %d, from a patch or an override of deployment.yaml.\n"+
+			"the ScaledObject owns the count, and Argo's selfHeal would reset it on every sync, so the service would never sleep.\n"+
+			"set the most it wakes up to with replicas in config.yaml instead", *d.Spec.Replicas)
+	}
+	if err := ingressWakes(c, out); err != nil {
+		return err
+	}
 	return interceptorAdmitted(c, d.Spec.Template.Metadata.Labels, manifests)
+}
+
+// takesNoAdjustment refuses a patch or override aimed at
+// scale-to-zero.yaml, which All renders whole: ignoring one would be the
+// silent no-op ShadowedPatches exists to catch.
+//
+// A patch kind that some other generated file also has - Service, for the
+// app's own Service - still applies there, and only there.
+func takesNoAdjustment(c *config.Config, out []Output) error {
+	if _, ok := c.Overrides[ScaleToZeroFile]; ok {
+		return fmt.Errorf("overrides.%s: the file is rendered whole from scaleToZero and takes no override.\n"+
+			"to write these objects by hand, drop scaleToZero and list them under manifests", ScaleToZeroFile)
+	}
+	patchable := map[string]bool{}
+	var sealed []string
+	for _, o := range out {
+		switch {
+		case o.Path == ScaleToZeroFile:
+			sealed = documentKinds(o.Body)
+		case !strings.HasPrefix(o.Path, ManifestDir+"/"):
+			for _, k := range documentKinds(o.Body) {
+				patchable[k] = true
+			}
+		}
+	}
+	var refused []string
+	for _, k := range sealed {
+		if _, patched := c.Patches[k]; patched && !patchable[k] {
+			refused = append(refused, "patches."+k)
+		}
+	}
+	if len(refused) == 0 {
+		return nil
+	}
+	slices.Sort(refused)
+	return fmt.Errorf("%s: only %s has this kind, and it is rendered whole from scaleToZero, which takes no patches",
+		strings.Join(slices.Compact(refused), ", "), ScaleToZeroFile)
+}
+
+// ingressWakes refuses an Ingress, as patched or overridden, that sends a
+// request anywhere but the interceptor, or for a host the
+// InterceptorRoute does not list. Either way the request reaches nothing
+// that wakes the app.
+func ingressWakes(c *config.Config, out []Output) error {
+	routed := map[string]bool{}
+	for _, h := range c.Ingress.Hosts {
+		routed[h.Name] = true
+	}
+	var astray []string
+	for _, o := range out {
+		if o.Path == ScaleToZeroFile || strings.HasPrefix(o.Path, ManifestDir+"/") {
+			continue
+		}
+		err := eachDocument(o.Body, func(apiVersion, kind string, doc *yaml.Node) error {
+			if apiVersion != "networking.k8s.io/v1" || kind != "Ingress" {
+				return nil
+			}
+			var ing appliedIngress
+			if err := doc.Decode(&ing); err != nil {
+				return fmt.Errorf("%s: Ingress does not parse: %w", o.Path, err)
+			}
+			where := fmt.Sprintf("Ingress %s in %s", ing.Metadata.Name, o.Path)
+			if b := ing.Spec.DefaultBackend; b != nil && !b.isInterceptor() {
+				astray = append(astray, fmt.Sprintf("the default backend (%s)", where))
+			}
+			for _, r := range ing.Spec.Rules {
+				wakes := routed[r.Host]
+				for _, p := range r.HTTP.Paths {
+					wakes = wakes && p.Backend.isInterceptor()
+				}
+				if !wakes {
+					astray = append(astray, fmt.Sprintf("%s (%s)", r.Host, where))
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if len(astray) == 0 {
+		return nil
+	}
+	return fmt.Errorf("scaleToZero: a patch or override of the Ingress stops %s from waking the app.\n"+
+		"every backend must be the %s Service on port %d, for a host in ingress.hosts",
+		strings.Join(astray, ", "), interceptorAlias, interceptorPort)
+}
+
+// appliedIngress is the part of an Ingress, as applied, that decides
+// where its requests go.
+type appliedIngress struct {
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
+	Spec struct {
+		DefaultBackend *ingressBackend `yaml:"defaultBackend"`
+		Rules          []struct {
+			Host string `yaml:"host"`
+			HTTP struct {
+				Paths []struct {
+					Backend ingressBackend `yaml:"backend"`
+				} `yaml:"paths"`
+			} `yaml:"http"`
+		} `yaml:"rules"`
+	} `yaml:"spec"`
+}
+
+type ingressBackend struct {
+	Service struct {
+		Name string `yaml:"name"`
+		Port struct {
+			Number int `yaml:"number"`
+		} `yaml:"port"`
+	} `yaml:"service"`
+}
+
+func (b ingressBackend) isInterceptor() bool {
+	return b.Service.Name == interceptorAlias && b.Service.Port.Number == interceptorPort
 }
 
 // appliedDeployment is the part of the service's Deployment, as applied,
@@ -183,6 +313,7 @@ type appliedDeployment struct {
 		Name string `yaml:"name"`
 	} `yaml:"metadata"`
 	Spec struct {
+		Replicas *int `yaml:"replicas"`
 		Template struct {
 			Metadata struct {
 				Labels map[string]string `yaml:"labels"`

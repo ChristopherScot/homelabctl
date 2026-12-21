@@ -170,7 +170,7 @@ const Schema = `{
     "scaleToZero": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Sleep when idle and wake on the next request, through the cluster's KEDA HTTP add-on. Needs an ingress, and replicas becomes the most it wakes up to. Woken traffic arrives from the keda namespace rather than from nginx, so a NetworkPolicy among manifests that selects this service must admit the keda namespace; render refuses one that does not.",
+      "description": "Sleep when idle and wake on the next request, through the cluster's KEDA HTTP add-on. Needs an ingress, and replicas becomes the most it wakes up to. Woken traffic arrives from the keda namespace rather than from nginx, so a NetworkPolicy among manifests that selects this service must admit the keda namespace; render refuses one that does not. The objects it adds, in scale-to-zero.yaml, take no patches or override, and render refuses a patch or override elsewhere that pins replicas or routes the Ingress past the interceptor.",
       "properties": {
         "idleSeconds": { "type": "integer", "minimum": 1, "default": 900, "description": "Seconds without a request before the service scales back to zero." },
         "wakingPage": { "type": "string", "description": "HTML file in the service directory, served with a Refresh header while the service wakes. Without one, the first request is held until the service is ready." }
