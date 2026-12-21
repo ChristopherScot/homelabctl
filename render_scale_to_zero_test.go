@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,14 +85,19 @@ func renderedDocs(t *testing.T, path string) []map[string]any {
 	dec := yaml.NewDecoder(strings.NewReader(string(b)))
 	for {
 		var d map[string]any
-		if err := dec.Decode(&d); err != nil {
-			break
+		err := dec.Decode(&d)
+		if errors.Is(err, io.EOF) {
+			return docs
+		}
+		if err != nil {
+			// Stopping here instead would leave the checks below looking
+			// at nothing, and "no replicas" would pass by default.
+			t.Fatalf("%s does not parse: %v", path, err)
 		}
 		if d != nil {
 			docs = append(docs, d)
 		}
 	}
-	return docs
 }
 
 func get(v any, path ...string) any {
