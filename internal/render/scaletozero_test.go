@@ -153,7 +153,7 @@ func TestScaleToZeroRoutesEveryHostThroughTheInterceptor(t *testing.T) {
 	}
 	for _, ing := range ingresses {
 		backend := dig(t, ing, "spec", "rules", 0, "http", "paths", 0, "backend", "service")
-		if name := dig(t, backend, "name"); name != "keda-http-interceptor" {
+		if name := dig(t, backend, "name"); name != "svc-keda-interceptor" {
 			t.Errorf("Ingress %v routes to %v, not the interceptor", dig(t, ing, "metadata", "name"), name)
 		}
 		if port := dig(t, backend, "port", "number"); port != 8080 {
@@ -163,12 +163,12 @@ func TestScaleToZeroRoutesEveryHostThroughTheInterceptor(t *testing.T) {
 
 	var alias map[string]any
 	for _, s := range objects(t, outs, "Service") {
-		if dig(t, s, "metadata", "name") == "keda-http-interceptor" {
+		if dig(t, s, "metadata", "name") == "svc-keda-interceptor" {
 			alias = s
 		}
 	}
 	if alias == nil {
-		t.Fatal("no keda-http-interceptor Service for the Ingresses to name")
+		t.Fatal("no svc-keda-interceptor Service for the Ingresses to name")
 	}
 	if got := dig(t, alias, "spec", "externalName"); got != "keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local" {
 		t.Errorf("the alias points at %v", got)
@@ -500,7 +500,7 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 	ingress, _ := file(plain, "ingress.yaml")
 	pinned := strings.Replace(deployment, "spec:\n", "spec:\n  replicas: 3\n", 1)
 	direct := strings.ReplaceAll(strings.ReplaceAll(ingress,
-		"name: "+interceptorAlias, "name: svc"), "number: 8080", "number: 80")
+		"name: "+interceptorAlias(sleepy()), "name: svc"), "number: 8080", "number: 80")
 
 	for _, tc := range []struct {
 		name      string
@@ -553,10 +553,37 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 				t.Fatalf("refused a harmless adjustment: %v", err)
 			}
 			for _, svc := range objects(t, outs, "Service") {
-				if dig(t, svc, "metadata", "name") == interceptorAlias && dig(t, svc, "spec", "type") != "ExternalName" {
+				if dig(t, svc, "metadata", "name") == interceptorAlias(c) && dig(t, svc, "spec", "type") != "ExternalName" {
 					t.Errorf("a patch reached the interceptor alias: %v", svc)
 				}
 			}
 		})
+	}
+}
+
+// Two sleeping services can share a namespace. Each owns its own alias,
+// so neither Argo Application can prune the other's route to the
+// interceptor.
+func TestEachServiceOwnsItsInterceptorAlias(t *testing.T) {
+	alias := func(name string) (string, string) {
+		c := sleepy()
+		c.Name, c.Namespace = name, "shared"
+		outs := mustAll(t, mustConfig(t, c))
+		var svc string
+		for _, s := range objects(t, outs, "Service") {
+			if dig(t, s, "spec", "type") == "ExternalName" {
+				svc = dig(t, s, "metadata", "name").(string)
+			}
+		}
+		ing := objects(t, outs, "Ingress")[0]
+		return svc, dig(t, ing, "spec", "rules", 0, "http", "paths", 0, "backend", "service", "name").(string)
+	}
+	a, aRoute := alias("first")
+	b, bRoute := alias("second")
+	if a == b {
+		t.Errorf("both services in one namespace render the alias %q", a)
+	}
+	if aRoute != a || bRoute != b {
+		t.Errorf("an Ingress does not route to its own service's alias: %s->%s, %s->%s", aRoute, a, bRoute, b)
 	}
 }

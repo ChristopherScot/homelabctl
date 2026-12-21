@@ -126,7 +126,7 @@ func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
 		for _, r := range rules {
 			paths, _ := get(r, "http", "paths").([]any)
 			for _, p := range paths {
-				if name := get(p, "backend", "service", "name"); name != "keda-http-interceptor" {
+				if name := get(p, "backend", "service", "name"); name != "web-keda-interceptor" {
 					t.Errorf("Ingress %v routes to %v, which cannot wake the app", get(ing, "metadata", "name"), name)
 				}
 			}

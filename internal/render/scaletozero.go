@@ -22,9 +22,6 @@ const ScaleToZeroFile = "scale-to-zero.yaml"
 const (
 	kedaNamespace = "keda"
 
-	// An Ingress backend can only name a Service in its own namespace, so
-	// the interceptor is reached through an ExternalName alias here.
-	interceptorAlias = "keda-http-interceptor"
 	interceptorPort  = 8080
 	interceptorProxy = "keda-add-ons-http-interceptor-proxy." + kedaNamespace + ".svc.cluster.local"
 	externalScaler   = "keda-add-ons-http-external-scaler." + kedaNamespace + ":9090"
@@ -58,7 +55,7 @@ metadata:
 spec:
   type: ExternalName
   externalName: %s
-`, interceptorAlias, c.Namespace, interceptorProxy)
+`, interceptorAlias(c), c.Namespace, interceptorProxy)
 
 	if wakingPage != "" {
 		fmt.Fprintf(&b, `---
@@ -144,6 +141,17 @@ spec:
 }
 
 func wakingPageName(c *config.Config) string { return c.Name + "-waking-page" }
+
+// interceptorAlias names the ExternalName Service the Ingress routes to.
+// An Ingress backend can only name a Service in its own namespace, so
+// the interceptor is reached through an alias there - one per service,
+// because two sleeping services may share a namespace, and an alias both
+// rendered would be owned by two Argo Applications, either of which
+// could prune it from under the other.
+//
+// A name is at most 40 characters, so this stays within the 63 a
+// Service name allows.
+func interceptorAlias(c *config.Config) string { return c.Name + "-keda-interceptor" }
 
 // pageData is the ConfigMap's data block. Encoded rather than formatted,
 // and encoded whole rather than indented afterwards: the page is
@@ -248,13 +256,13 @@ func ingressWakes(c *config.Config, out []Output) error {
 				return fmt.Errorf("%s: Ingress does not parse: %w", o.Path, err)
 			}
 			where := fmt.Sprintf("Ingress %s in %s", ing.Metadata.Name, o.Path)
-			if b := ing.Spec.DefaultBackend; b != nil && !b.isInterceptor() {
+			if b := ing.Spec.DefaultBackend; b != nil && !b.isInterceptor(c) {
 				astray = append(astray, fmt.Sprintf("the default backend (%s)", where))
 			}
 			for _, r := range ing.Spec.Rules {
 				wakes := routed[r.Host]
 				for _, p := range r.HTTP.Paths {
-					wakes = wakes && p.Backend.isInterceptor()
+					wakes = wakes && p.Backend.isInterceptor(c)
 				}
 				if !wakes {
 					astray = append(astray, fmt.Sprintf("%s (%s)", r.Host, where))
@@ -271,7 +279,7 @@ func ingressWakes(c *config.Config, out []Output) error {
 	}
 	return fmt.Errorf("scaleToZero: a patch or override of the Ingress stops %s from waking the app.\n"+
 		"every backend must be the %s Service on port %d, for a host in ingress.hosts",
-		strings.Join(astray, ", "), interceptorAlias, interceptorPort)
+		strings.Join(astray, ", "), interceptorAlias(c), interceptorPort)
 }
 
 // appliedIngress is the part of an Ingress, as applied, that decides
@@ -302,8 +310,8 @@ type ingressBackend struct {
 	} `yaml:"service"`
 }
 
-func (b ingressBackend) isInterceptor() bool {
-	return b.Service.Name == interceptorAlias && b.Service.Port.Number == interceptorPort
+func (b ingressBackend) isInterceptor(c *config.Config) bool {
+	return b.Service.Name == interceptorAlias(c) && b.Service.Port.Number == interceptorPort
 }
 
 // appliedDeployment is the part of the service's Deployment, as applied,

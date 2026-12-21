@@ -1156,7 +1156,7 @@ metadata:
 	}
 	backend, port := c.Name, 80
 	if c.ScaleToZero != nil {
-		backend, port = interceptorAlias, interceptorPort
+		backend, port = interceptorAlias(c), interceptorPort
 	}
 	for _, h := range hosts {
 		fmt.Fprintf(&b, `    - host: %s
