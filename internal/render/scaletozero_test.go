@@ -623,3 +623,12 @@ func TestTheWakingPageMustBeUTF8(t *testing.T) {
 		t.Fatalf("want a refusal naming the page, got: %v", err)
 	}
 }
+
+func TestTheScaleToZeroCheckNamesAFileThatDoesNotParse(t *testing.T) {
+	c := sleepy()
+	c.Overrides = map[string]string{"service.yaml": "metadata: [\n"}
+	_, err := All(mustConfig(t, c), Source{})
+	if err == nil || !strings.Contains(err.Error(), "service.yaml") {
+		t.Fatalf("want an error naming service.yaml, got: %v", err)
+	}
+}

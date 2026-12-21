@@ -293,7 +293,7 @@ func ingressWakes(c *config.Config, out []Output) error {
 			}
 			var ing appliedIngress
 			if err := doc.Decode(&ing); err != nil {
-				return fmt.Errorf("%s: Ingress does not parse: %w", o.Path, err)
+				return fmt.Errorf("the Ingress does not parse: %w", err)
 			}
 			where := fmt.Sprintf("Ingress %s in %s", ing.Metadata.Name, o.Path)
 			if b := ing.Spec.DefaultBackend; b != nil && !b.isInterceptor(c) {
@@ -311,7 +311,7 @@ func ingressWakes(c *config.Config, out []Output) error {
 			return nil
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("%s: %w", o.Path, err)
 		}
 	}
 	if len(astray) == 0 {
@@ -381,7 +381,7 @@ func deploymentAsApplied(c *config.Config, out []Output) (appliedDeployment, err
 			}
 			var d appliedDeployment
 			if err := doc.Decode(&d); err != nil {
-				return fmt.Errorf("%s: Deployment does not parse: %w", o.Path, err)
+				return fmt.Errorf("the Deployment does not parse: %w", err)
 			}
 			if d.Metadata.Name == c.Name {
 				found = &d
@@ -389,7 +389,7 @@ func deploymentAsApplied(c *config.Config, out []Output) (appliedDeployment, err
 			return nil
 		})
 		if err != nil {
-			return appliedDeployment{}, err
+			return appliedDeployment{}, fmt.Errorf("%s: %w", o.Path, err)
 		}
 	}
 	if found == nil {
