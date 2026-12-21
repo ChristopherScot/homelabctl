@@ -609,3 +609,14 @@ func TestAFailedPatchIsReportedAsItself(t *testing.T) {
 		})
 	}
 }
+
+func TestTheWakingPageMustBeUTF8(t *testing.T) {
+	// Checked where it is encoded: yaml.v3 writes bytes that are not
+	// UTF-8 as !!binary, and the page would be served as base64.
+	c := sleepy()
+	c.ScaleToZero.WakingPage = "waking.html"
+	_, err := All(mustConfig(t, c), Source{WakingPage: "caf\xe9\n"})
+	if err == nil || !strings.Contains(err.Error(), "waking.html is not UTF-8") {
+		t.Fatalf("want a refusal naming the page, got: %v", err)
+	}
+}

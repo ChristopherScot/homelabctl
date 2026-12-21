@@ -7,7 +7,6 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ChristopherScot/homelabctl/internal/config"
 	"github.com/ChristopherScot/homelabctl/internal/render"
@@ -183,11 +182,6 @@ func withServiceFiles(src render.Source, c *config.Config, cfgPath string) (rend
 		b, err := os.ReadFile(filepath.Join(dir, s.WakingPage))
 		if err != nil {
 			return src, fmt.Errorf("scaleToZero.wakingPage: %w", err)
-		}
-		// A ConfigMap's data holds UTF-8 text; anything else would be
-		// written as !!binary and no longer served as this file.
-		if !utf8.Valid(b) {
-			return src, fmt.Errorf("scaleToZero.wakingPage: %s is not UTF-8; save it as UTF-8", s.WakingPage)
 		}
 		src.WakingPage = string(b)
 	}

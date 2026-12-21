@@ -62,6 +62,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -223,6 +224,11 @@ func All(c *config.Config, src Source) ([]Output, error) {
 		// Rendering on without it would drop the placeholder, and the
 		// first visitor after every idle spell would wait on a blank tab.
 		return nil, fmt.Errorf("scaleToZero.wakingPage %q is empty or was not read", s.WakingPage)
+	}
+	if s := c.ScaleToZero; s != nil && !utf8.ValidString(src.WakingPage) {
+		// A ConfigMap's data holds UTF-8 text; anything else would be
+		// written as !!binary and no longer served as this file.
+		return nil, fmt.Errorf("scaleToZero.wakingPage: %s is not UTF-8; save it as UTF-8", s.WakingPage)
 	}
 	var out []Output
 	var err error
