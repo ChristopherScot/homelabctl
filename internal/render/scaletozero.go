@@ -163,12 +163,29 @@ func interceptorAlias(c *config.Config) string { return c.Name + "-keda-intercep
 // arbitrary text, and a block scalar written or re-indented by hand
 // changes it whenever it starts with a space, ends in anything but one
 // newline, or has a line of only spaces.
+//
+// yaml.v3 still writes a literal block that does not read back as the
+// page when the page starts with a tab (the block no longer parses) or
+// with U+2028 or U+2029 (the character is dropped). So the encoding is
+// read back, and a page it would change is written double-quoted
+// instead, where those characters are escaped.
 func pageData(page string) string {
+	data := encodeYAML(map[string]map[string]string{"data": {"index.html": page}})
+	var back struct{ Data map[string]string }
+	if yaml.Unmarshal([]byte(data), &back) == nil && back.Data["index.html"] == page {
+		return data
+	}
+	quoted := &yaml.Node{Kind: yaml.ScalarNode, Style: yaml.DoubleQuotedStyle, Value: page}
+	return encodeYAML(map[string]map[string]*yaml.Node{"data": {"index.html": quoted}})
+}
+
+// encodeYAML encodes v, which must be a map of strings or string nodes:
+// those cannot fail to encode.
+func encodeYAML(v any) string {
 	var b strings.Builder
 	enc := yaml.NewEncoder(&b)
 	enc.SetIndent(2)
-	// A map of strings cannot fail to encode.
-	if err := enc.Encode(map[string]map[string]string{"data": {"index.html": page}}); err != nil {
+	if err := enc.Encode(v); err != nil {
 		panic(err)
 	}
 	if err := enc.Close(); err != nil {

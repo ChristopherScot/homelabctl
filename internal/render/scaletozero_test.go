@@ -214,6 +214,9 @@ func TestWakingPageIsServedVerbatim(t *testing.T) {
 		{"trailing spaces", "<p>waking</p>   \n<p>soon</p>\n"},
 		{"a line of only spaces", "<p>waking</p>\n   \n<p>soon</p>\n"},
 		{"a tab", "<pre>\twaking</pre>\n"},
+		{"a tab first", "\t<p>waking</p>\n"},
+		{"a line separator first", "\u2028<p>waking</p>\n"},
+		{"a paragraph separator first", "\u2029<p>waking</p>\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := sleepy()
