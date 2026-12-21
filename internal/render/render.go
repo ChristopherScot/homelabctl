@@ -288,6 +288,11 @@ func All(c *config.Config, src Source) ([]Output, error) {
 		}
 		out = append(out, Output{Path: manifestPath(name), Body: body})
 	}
+	// Before scaleToZeroHolds: a failed patch stops add() partway, and the
+	// check would blame the files that are missing instead of the patch.
+	if err != nil {
+		return nil, err
+	}
 	if err := scaleToZeroHolds(c, out, src.Manifests); err != nil {
 		return nil, err
 	}

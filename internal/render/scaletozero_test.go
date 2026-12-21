@@ -587,3 +587,18 @@ func TestEachServiceOwnsItsInterceptorAlias(t *testing.T) {
 		t.Errorf("an Ingress does not route to its own service's alias: %s->%s, %s->%s", aRoute, a, bRoute, b)
 	}
 }
+
+func TestAFailedPatchIsReportedAsItself(t *testing.T) {
+	// A failed patch stops the render partway, so the scale-to-zero check
+	// would see files missing and blame them instead.
+	for _, kind := range []string{"Service", "Deployment"} {
+		t.Run(kind, func(t *testing.T) {
+			c := sleepy()
+			c.Patches = map[string]string{kind: "spec: [\n"}
+			_, err := All(mustConfig(t, c), Source{})
+			if err == nil || !strings.Contains(err.Error(), "parse patch for kind "+kind) {
+				t.Fatalf("want the patch's own parse error, got: %v", err)
+			}
+		})
+	}
+}
