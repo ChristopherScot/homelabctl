@@ -511,9 +511,11 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 		patches   map[string]string
 		overrides map[string]string
 		refusal   string // empty: renders
+		appType   string // set: the app's Service must end up this spec.type
 	}{
 		{name: "a Service patch reaches the app's Service only",
-			patches: map[string]string{"Service": "spec:\n  type: NodePort\n"}},
+			patches: map[string]string{"Service": "spec:\n  type: NodePort\n"},
+			appType: "NodePort"},
 		{name: "an Ingress patch that keeps the backend",
 			patches: map[string]string{"Ingress": "metadata:\n  annotations:\n    example.com/x: \"y\"\n"}},
 		{name: "an override of deployment.yaml that leaves replicas to KEDA",
@@ -563,8 +565,12 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 				t.Fatalf("refused a harmless adjustment: %v", err)
 			}
 			for _, svc := range objects(t, outs, "Service") {
-				if dig(t, svc, "metadata", "name") == interceptorAlias(c) && dig(t, svc, "spec", "type") != "ExternalName" {
+				name, typ := dig(t, svc, "metadata", "name"), dig(t, svc, "spec", "type")
+				if name == interceptorAlias(c) && typ != "ExternalName" {
 					t.Errorf("a patch reached the interceptor alias: %v", svc)
+				}
+				if name == c.Name && tc.appType != "" && typ != tc.appType {
+					t.Errorf("the patch did not reach the app's Service: spec.type = %v, want %s", typ, tc.appType)
 				}
 			}
 		})
