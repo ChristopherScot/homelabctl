@@ -174,3 +174,18 @@ func TestRenderRefusesAPolicyThatShutsOutTheInterceptor(t *testing.T) {
 		t.Error("render wrote manifests anyway")
 	}
 }
+
+// A ConfigMap's data holds UTF-8 text. A page in another encoding would
+// be written as !!binary and no longer served as the file it is, so
+// render refuses it and says why.
+func TestRenderRefusesAWakingPageThatIsNotUTF8(t *testing.T) {
+	dir := sleepyService(t, policyAdmitting)
+	latin1 := []byte("<p>Pok\xe9dex wakes up</p>\n")
+	if err := os.WriteFile(filepath.Join(dir, "waking-page.html"), latin1, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runRender(renderOpts{cfgPath: "config.yaml"})
+	if err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("render = %v, want a refusal saying the page is not UTF-8", err)
+	}
+}
