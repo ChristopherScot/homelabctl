@@ -280,7 +280,7 @@ func All(c *config.Config, src Source) ([]Output, error) {
 		}
 		out = append(out, Output{Path: manifestPath(name), Body: body})
 	}
-	if err := interceptorAdmitted(c, src.Manifests); err != nil {
+	if err := scaleToZeroHolds(c, out, src.Manifests); err != nil {
 		return nil, err
 	}
 

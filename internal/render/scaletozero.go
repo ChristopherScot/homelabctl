@@ -163,6 +163,90 @@ func pageData(page string) string {
 	return b.String()
 }
 
+// scaleToZeroHolds checks the rendered files - after patches and
+// overrides, as Argo will apply them - for what scale-to-zero depends on.
+func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]string) error {
+	if c.ScaleToZero == nil {
+		return nil
+	}
+	d, err := deploymentAsApplied(c, out)
+	if err != nil {
+		return err
+	}
+	return interceptorAdmitted(c, d.Spec.Template.Metadata.Labels, manifests)
+}
+
+// appliedDeployment is the part of the service's Deployment, as applied,
+// that scale-to-zero depends on.
+type appliedDeployment struct {
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
+	Spec struct {
+		Template struct {
+			Metadata struct {
+				Labels map[string]string `yaml:"labels"`
+			} `yaml:"metadata"`
+		} `yaml:"template"`
+	} `yaml:"spec"`
+}
+
+// deploymentAsApplied finds the Deployment the ScaledObject scales: the
+// one named for the service, wherever a patch or override left it.
+func deploymentAsApplied(c *config.Config, out []Output) (appliedDeployment, error) {
+	var found *appliedDeployment
+	for _, o := range out {
+		err := eachDocument(o.Body, func(apiVersion, kind string, doc *yaml.Node) error {
+			if found != nil || apiVersion != "apps/v1" || kind != "Deployment" {
+				return nil
+			}
+			var d appliedDeployment
+			if err := doc.Decode(&d); err != nil {
+				return fmt.Errorf("%s: Deployment does not parse: %w", o.Path, err)
+			}
+			if d.Metadata.Name == c.Name {
+				found = &d
+			}
+			return nil
+		})
+		if err != nil {
+			return appliedDeployment{}, err
+		}
+	}
+	if found == nil {
+		return appliedDeployment{}, fmt.Errorf("scaleToZero: no Deployment named %s is rendered for the ScaledObject to scale", c.Name)
+	}
+	return *found, nil
+}
+
+// eachDocument calls fn with the apiVersion and kind of every document in
+// body, and the document itself to decode further. Reading the header
+// first means a document is only decoded into a shape once it is known
+// to have that shape.
+func eachDocument(body string, fn func(apiVersion, kind string, doc *yaml.Node) error) error {
+	dec := yaml.NewDecoder(strings.NewReader(body))
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var head struct {
+			APIVersion string `yaml:"apiVersion"`
+			Kind       string `yaml:"kind"`
+		}
+		if err := doc.Decode(&head); err != nil {
+			return err
+		}
+		if err := fn(head.APIVersion, head.Kind, &doc); err != nil {
+			return err
+		}
+	}
+}
+
 // interceptorAdmitted refuses a NetworkPolicy among the service's own
 // manifests that would refuse the interceptor.
 //
@@ -174,11 +258,9 @@ func pageData(page string) string {
 // NetworkPolicies are additive, so one policy admitting the interceptor
 // is enough. A service with no policy selecting its pods admits
 // everything, and passes.
-func interceptorAdmitted(c *config.Config, manifests map[string]string) error {
-	if c.ScaleToZero == nil {
-		return nil
-	}
-	pod := map[string]string{"app": c.Name, "team": c.Team}
+//
+// pod is the labels the pods will carry, from the Deployment as applied.
+func interceptorAdmitted(c *config.Config, pod map[string]string, manifests map[string]string) error {
 	var refusing []string
 	for _, name := range c.Manifests {
 		policies, err := networkPolicies(manifests[name])
@@ -248,32 +330,18 @@ type labelSelector struct {
 // and pass for one that admits everything.
 func networkPolicies(body string) ([]networkPolicy, error) {
 	var out []networkPolicy
-	dec := yaml.NewDecoder(strings.NewReader(body))
-	for {
-		var doc yaml.Node
-		err := dec.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			return out, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		var head struct {
-			APIVersion string `yaml:"apiVersion"`
-			Kind       string `yaml:"kind"`
-		}
-		if err := doc.Decode(&head); err != nil {
-			return nil, err
-		}
-		if head.APIVersion != "networking.k8s.io/v1" || head.Kind != "NetworkPolicy" {
-			continue
+	err := eachDocument(body, func(apiVersion, kind string, doc *yaml.Node) error {
+		if apiVersion != "networking.k8s.io/v1" || kind != "NetworkPolicy" {
+			return nil
 		}
 		var p networkPolicy
 		if err := doc.Decode(&p); err != nil {
-			return nil, fmt.Errorf("NetworkPolicy does not parse: %w", err)
+			return fmt.Errorf("NetworkPolicy does not parse: %w", err)
 		}
 		out = append(out, p)
-	}
+		return nil
+	})
+	return out, err
 }
 
 // governsIngressTo reports whether the policy restricts traffic INTO a

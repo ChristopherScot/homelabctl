@@ -442,3 +442,38 @@ spec:
 		t.Errorf("error does not name the policy to fix: %v", err)
 	}
 }
+
+// The pods the check protects are the ones the Deployment will make, as
+// patched: a label added by a patch can be the one a policy selects them
+// by.
+func TestTheNetworkPolicyCheckSeesPatchedPodLabels(t *testing.T) {
+	c := sleepy()
+	c.Patches = map[string]string{"Deployment": `spec:
+  template:
+    metadata:
+      labels:
+        tier: web
+`}
+	c.Manifests = []string{"networkpolicy.yaml"}
+	policy := `apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-tier
+spec:
+  podSelector:
+    matchLabels:
+      tier: web
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+`
+	_, err := All(mustConfig(t, c), Source{Manifests: map[string]string{"networkpolicy.yaml": policy}})
+	if err == nil {
+		t.Fatal("rendered a policy that selects the patched pods and refuses every woken request")
+	}
+	if !strings.Contains(err.Error(), "web-tier (in networkpolicy.yaml)") {
+		t.Errorf("error does not name the policy to fix: %v", err)
+	}
+}
