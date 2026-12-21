@@ -873,6 +873,11 @@ func indentBlock(s, pad string) string {
 	return b.String()
 }
 
+// servicePort is the port of the app's own Service, whatever port the
+// container listens on. Everything that reaches the app by its Service -
+// the Ingress, or the InterceptorRoute when it sleeps - names this one.
+const servicePort = 80
+
 func service(c *config.Config) string {
 	return fmt.Sprintf(`apiVersion: v1
 kind: Service
@@ -883,9 +888,9 @@ spec:
   selector:
     app: %s
   ports:
-    - port: 80
+    - port: %d
       targetPort: %d
-`, c.Name, c.Namespace, c.Name, c.Port)
+`, c.Name, c.Namespace, c.Name, servicePort, c.Port)
 }
 
 // externalSecret follows the per-app Vault convention: each service reads
@@ -1154,7 +1159,7 @@ metadata:
 	if prefix := c.Ingress.Path; prefix != "" && prefix != "/" {
 		rulePath, pathType = prefix+"(/|$)(.*)", "ImplementationSpecific"
 	}
-	backend, port := c.Name, 80
+	backend, port := c.Name, servicePort
 	if c.ScaleToZero != nil {
 		backend, port = interceptorAlias(c), interceptorPort
 	}

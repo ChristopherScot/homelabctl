@@ -86,10 +86,10 @@ metadata:
 spec:
   target:
     service: %s
-    port: 80
+    port: %d
   rules:
     - hosts:
-`, c.Name, c.Namespace, c.Name)
+`, c.Name, c.Namespace, c.Name, servicePort)
 	for _, h := range c.Ingress.Hosts {
 		fmt.Fprintf(&b, "        - %s\n", h.Name)
 	}
