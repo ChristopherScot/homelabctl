@@ -110,6 +110,17 @@ documentation, because it will not build if it does.
 run `homelabctl regen`. That version is what the generated clients report,
 and CI uses it to decide when to publish a release.
 
+### Updating an existing workflow
+
+If your workflow runs `./homelabctl regen` followed by `git diff`, add
+`./homelabctl regen --check` immediately before those commands. Otherwise
+regen can recreate a deleted `openapi.yml` as an untracked file, which
+`git diff` misses. Commit the spec alongside the generated files.
+
+For workflows that extract the version with `grep` and `awk`, use the
+[tag step in the Go service template](../../internal/runtime/templates/go-service/workflow.yaml).
+It reads `info.version` from YAML, including quoted versions.
+
 ## Which files are yours
 
 This matters — some files get rewritten and your edits would be lost.
@@ -153,8 +164,9 @@ creating it.
 
 The starter describes the template API. Edit it to match your real
 endpoints and run `make regen` again. Your handwritten `server.go` and
-CI workflow stay in place. You decide when to use the generated router
-or add a generated-code check to CI.
+CI workflow stay in place. The CI check mentioned in `generate_clients.go`
+ships with the spec-first workflow. You can add that check and switch to
+the generated router independently.
 
 Older `--no-spec` projects served `/health`. The starter spec and
 default probes use `/healthz`. Check that the handler, spec and

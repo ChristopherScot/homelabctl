@@ -41,13 +41,11 @@ jobs:
       # must match what is committed. Otherwise a spec change merges with
       # stale code and the API quietly diverges from its documentation.
       #
-      # `regen` runs the same commands `init` does, so CI cannot check a
-      # different thing than a developer regenerates.
-      # regen is deterministic - it generates from the spec and does not
-      # touch dependencies - so the whole tree can be diffed. Anything it
-      # changes here is something a spec edit should have regenerated.
+      # Check first. Otherwise regen could recreate a deleted spec as an
+      # untracked file, which git diff would miss.
       - name: Check generated code is current
         run: |
+          ./homelabctl regen --check
           ./homelabctl regen
           git diff --exit-code \
             || { echo "::error::generated code is stale - run 'homelabctl regen' and commit"; exit 1; }
@@ -151,8 +149,9 @@ jobs:
       - name: Tag when the spec version changed
         run: |
           spec={{ if .PathFilter }}{{ .PathFilter }}/{{ end }}openapi.yml
-          # Resolve YAML aliases before checking the version's type.
-          version=$(yq -r '.info.version | explode(.) | select(tag == "!!str")' "$spec")
+          # Like the generator, prefer the explicit version over merged defaults.
+          version=$(yq -r --yaml-fix-merge-anchor-to-spec \
+            '.info.version | explode(.) | select(tag == "!!str")' "$spec")
           if [ -z "$version" ]; then
             echo "::error::$spec needs a non-empty string at info.version"
             exit 1
@@ -185,7 +184,7 @@ jobs:
           git tag "v$version"
           git push origin "v$version"
           echo "tagged v$version - consumers can now: go get $GITHUB_REPOSITORY@v$version"
-          echo "publish=true" >> $GITHUB_OUTPUT
+          echo "publish=true" >> "$GITHUB_OUTPUT"
         id: spec
 
       # Publishing the TypeScript client is publish.yaml's job.

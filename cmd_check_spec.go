@@ -35,6 +35,11 @@ var httpMethods = map[string]bool{
 }
 
 func checkSpec(dir string, add func(string, ...any)) {
+	c, configErr := config.Load(filepath.Join(dir, configName))
+	if configErr == nil && !c.Spec {
+		return
+	}
+
 	path := filepath.Join(dir, "openapi.yml")
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -46,9 +51,7 @@ func checkSpec(dir string, add func(string, ...any)) {
 	}
 
 	var spec struct {
-		Info struct {
-			Version string `yaml:"version"`
-		} `yaml:"info"`
+		Info specInfo `yaml:"info"`
 		// map[string]yaml.Node, not map[string]operation: a path item
 		// holds more than operations. OpenAPI allows `parameters`,
 		// `summary`, `description` and `$ref` beside the methods, and
@@ -62,29 +65,29 @@ func checkSpec(dir string, add func(string, ...any)) {
 		return
 	}
 
-	if spec.Info.Version == "" {
-		add("openapi.yml has no info.version")
+	version, err := spec.Info.version()
+	if err != nil {
+		add("%v", err)
 	}
 
 	// Older Node scaffolds left incomplete clients on disk. Only check
 	// what regen actually generates. Standalone specs keep the original
 	// checks when there is no service config.
-	c, err := config.Load(filepath.Join(dir, configName))
-	if err == nil {
+	if configErr == nil {
 		r, err := runtime.Get(c.Runtime)
 		if err != nil {
 			add("%v", err)
 			return
 		}
-		if !c.Spec || !r.GeneratesClients() {
+		if !r.GeneratesClients() {
 			return
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		add("checking spec: %v", err)
+	} else if !errors.Is(configErr, os.ErrNotExist) {
+		add("checking spec: %v", configErr)
 		return
 	}
-	if spec.Info.Version != "" {
-		checkClientVersion(dir, spec.Info.Version, add)
+	if version != "" {
+		checkClientVersion(dir, version, add)
 	}
 
 	seen := map[string]string{}

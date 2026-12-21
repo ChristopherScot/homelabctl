@@ -101,14 +101,25 @@ func TestPackageVersionEditPreservesTheFile(t *testing.T) {
 	}
 }
 
-func TestSpecVersionRequiresAVersion(t *testing.T) {
+func TestSpecVersionRequiresAString(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "openapi.yml"),
-		[]byte("openapi: 3.0.3\ninfo:\n  title: t\npaths: {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := specVersion(dir); err == nil {
-		t.Error("accepted a spec with no info.version")
+	for _, tc := range []struct{ field, want string }{
+		{"", ""},
+		{"version: 1.2", ""},
+		{`version: "1.2"`, "1.2"},
+		{"version: 1.2.3", "1.2.3"},
+	} {
+		body := "openapi: 3.0.3\ninfo:\n  title: t\n  " + tc.field + "\npaths: {}\n"
+		if err := writeFile(filepath.Join(dir, "openapi.yml"), body); err != nil {
+			t.Fatal(err)
+		}
+		wantErr := tc.want == ""
+		if got, err := specVersion(dir); got != tc.want || (err != nil) != wantErr {
+			t.Errorf("specVersion for %q = (%q, %v), want %q, wantErr=%v", tc.field, got, err, tc.want, wantErr)
+		}
+		if problems := problemsFor(t, body); hasProblem(problems, "info.version") != wantErr {
+			t.Errorf("checkSpec for %q reported %v", tc.field, problems)
+		}
 	}
 }
 
@@ -255,14 +266,17 @@ func TestInvalidSpecIsNeverReplacedByAStarter(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := initOpts{name: "widget", owner: "acme", localOnly: true, yes: true, skipTidy: true}
-	for _, err := range []error{runInit(o), runRegen("config.yaml", false)} {
+	check := func(cmd string, err error) {
+		t.Helper()
 		if err == nil || !strings.Contains(err.Error(), "parsing openapi.yml") {
-			t.Fatalf("wanted a spec parse error, got %v", err)
+			t.Fatalf("%s: wanted a spec parse error, got %v", cmd, err)
+		}
+		if readFileForTest(t, "openapi.yml") != invalid || len(ls(t, dir)) != 2 {
+			t.Fatalf("%s: invalid spec was overwritten or used to generate files", cmd)
 		}
 	}
-	if readFileForTest(t, "openapi.yml") != invalid || len(ls(t, dir)) != 2 {
-		t.Fatal("invalid spec was overwritten or used to generate files")
-	}
+	check("init", runInit(o))
+	check("regen", runRegen("config.yaml", false))
 }
 
 // regen must not rebuild the module path from the service name.

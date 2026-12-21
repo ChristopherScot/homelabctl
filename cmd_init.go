@@ -931,7 +931,11 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 			skipped = append(skipped, path)
 			return nil
 		}
-		if err := writeFile(full, body); err != nil {
+		if path == "openapi.yml" {
+			if err := createStarterSpec(dir, body); err != nil {
+				return err
+			}
+		} else if err := writeFile(full, body); err != nil {
 			return err
 		}
 		written = append(written, path)

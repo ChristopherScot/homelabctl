@@ -245,6 +245,20 @@ func createStarterSpec(dir, body string) error {
 	return errors.Join(err, f.Close())
 }
 
+// A string field would let the YAML decoder coerce numbers to strings.
+// Both oapi-gen and the release workflow require an actual YAML string.
+type specInfo struct {
+	Version any `yaml:"version"`
+}
+
+func (i specInfo) version() (string, error) {
+	v, ok := i.Version.(string)
+	if !ok || v == "" {
+		return "", fmt.Errorf("openapi.yml needs a non-empty string at info.version")
+	}
+	return v, nil
+}
+
 // specVersion reads info.version, which is the one version a service has.
 func specVersion(dir string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "openapi.yml"))
@@ -252,17 +266,12 @@ func specVersion(dir string) (string, error) {
 		return "", err
 	}
 	var spec struct {
-		Info struct {
-			Version string `yaml:"version"`
-		} `yaml:"info"`
+		Info specInfo `yaml:"info"`
 	}
 	if err := yaml.Unmarshal(b, &spec); err != nil {
 		return "", fmt.Errorf("parsing openapi.yml: %w", err)
 	}
-	if spec.Info.Version == "" {
-		return "", fmt.Errorf("openapi.yml has no info.version")
-	}
-	return spec.Info.Version, nil
+	return spec.Info.version()
 }
 
 var goClientVersion = regexp.MustCompile(`(ClientVersion\s*=\s*")[^"]*(")`)

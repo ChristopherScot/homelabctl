@@ -1046,8 +1046,10 @@ func TestSpecFirstServiceKeepsTheStalenessCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	wf := r.Artifacts(testParams()).Workflow
-	if !strings.Contains(wf, "homelabctl regen") {
-		t.Error("spec-first CI no longer checks that generated code is current")
+	check := strings.Index(wf, "./homelabctl regen --check")
+	regen := strings.Index(wf, "./homelabctl regen\n")
+	if check < 0 || regen < check {
+		t.Error("spec-first CI must report a missing spec before regenerating")
 	}
 }
 
@@ -1310,11 +1312,11 @@ func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 	}
 }
 
-// Run the tag step with a quoted version and an unrelated version key
-// earlier in the file. Stop at git tag so the test never pushes anything.
+// The quoted version must win over a merged default. Stop at git tag
+// so the test never pushes anything.
 func TestGoServiceTagsTheSpecVersion(t *testing.T) {
-	if _, err := exec.LookPath("yq"); err != nil {
-		t.Skipf("yq unavailable: %v", err)
+	if err := exec.Command("yq", "--yaml-fix-merge-anchor-to-spec", "-n", "true").Run(); err != nil {
+		t.Skipf("need yq with YAML merge support: %v", err)
 	}
 	r, err := Get("go-service")
 	if err != nil {
@@ -1323,11 +1325,12 @@ func TestGoServiceTagsTheSpecVersion(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "workflow.yaml"), r.Artifacts(testParams()).Workflow)
 	writeFile(t, filepath.Join(dir, "openapi.yml"), `openapi: 3.0.3
-x-build:
+x-build: &defaults
   version: 9.0.0
 info:
   title: Widget
   version: "1.2.3-rc.1"
+  <<: *defaults
 paths: {}
 `)
 	step := runIn(t, dir, "yq", "-r", `.jobs.tag.steps[] | select(.id == "spec") | .run`, "workflow.yaml")

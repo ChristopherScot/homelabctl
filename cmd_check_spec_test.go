@@ -39,6 +39,17 @@ func TestCheckSpecIgnoresMissingSpec(t *testing.T) {
 	}
 }
 
+func TestCheckIgnoresDisabledSpec(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeFile(filepath.Join(dir, configName), "name: widget\nteam: platform\nruntime: go-service\nspec: false\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(filepath.Join(dir, "openapi.yml"), "openapi: [unfinished"); err != nil {
+		t.Fatal(err)
+	}
+	checkSpec(dir, t.Errorf)
+}
+
 func TestCheckOnlyReportsClientsThatRegenOwns(t *testing.T) {
 	for _, rt := range []string{"go-service", "node-service"} {
 		t.Run(rt, func(t *testing.T) {
