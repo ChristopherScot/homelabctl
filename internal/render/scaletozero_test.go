@@ -498,6 +498,7 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 	}
 	deployment, _ := file(plain, "deployment.yaml")
 	ingress, _ := file(plain, "ingress.yaml")
+	kustomization, _ := file(plain, "kustomization.yaml")
 	pinned := strings.Replace(deployment, "spec:\n", "spec:\n  replicas: 3\n", 1)
 	direct := strings.ReplaceAll(strings.ReplaceAll(ingress,
 		"name: "+interceptorAlias(sleepy()), "name: svc"), "number: 8080", "number: 80")
@@ -535,6 +536,12 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 		{name: "an override of ingress.yaml that skips the interceptor",
 			overrides: map[string]string{"ingress.yaml": direct},
 			refusal:   "svc.home.example.com"},
+		{name: "a Kustomization patch that pins replicas",
+			patches: map[string]string{"Kustomization": "replicas:\n- name: svc\n  count: 2\n"},
+			refusal: "patches.Kustomization"},
+		{name: "an override of kustomization.yaml",
+			overrides: map[string]string{"kustomization.yaml": kustomization},
+			refusal:   "overrides.kustomization.yaml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := sleepyWithPage()

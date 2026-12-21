@@ -207,10 +207,28 @@ func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]strin
 //
 // A patch kind that some other generated file also has - Service, for the
 // app's own Service - still applies there, and only there.
+//
+// It refuses one of kustomization.yaml too. kustomize applies that file's
+// replicas, patches and labels after every check here has run, so a
+// change there could pin the count or move the Ingress off the
+// interceptor without render seeing it.
 func takesNoAdjustment(c *config.Config, out []Output) error {
 	if _, ok := c.Overrides[ScaleToZeroFile]; ok {
 		return fmt.Errorf("overrides.%s: the file is rendered whole from scaleToZero and takes no override.\n"+
 			"to write these objects by hand, drop scaleToZero and list them under manifests", ScaleToZeroFile)
+	}
+	var kustomized []string
+	if _, ok := c.Patches["Kustomization"]; ok {
+		kustomized = append(kustomized, "patches.Kustomization")
+	}
+	if _, ok := c.Overrides["kustomization.yaml"]; ok {
+		kustomized = append(kustomized, "overrides.kustomization.yaml")
+	}
+	if len(kustomized) > 0 {
+		return fmt.Errorf("%s: with scaleToZero, kustomization.yaml takes no patch or override.\n"+
+			"kustomize applies its replicas, patches and labels after render has checked the files, "+
+			"so a change there could pin the replica count or route around the interceptor unchecked.\n"+
+			"patch the generated file itself instead", strings.Join(kustomized, ", "))
 	}
 	patchable := map[string]bool{}
 	var sealed []string
