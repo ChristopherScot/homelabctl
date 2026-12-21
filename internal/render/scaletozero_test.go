@@ -2,6 +2,7 @@ package render
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"strings"
@@ -365,5 +366,79 @@ spec:
 `
 	if _, err := All(mustConfig(t, c), Source{Manifests: map[string]string{"networkpolicy.yaml": policy}}); err != nil {
 		t.Errorf("an always-on service was held to scale-to-zero's rule: %v", err)
+	}
+}
+
+// Only a networking.k8s.io/v1 NetworkPolicy is read as one. Anything
+// else among the manifests is someone else's shape: a resource whose
+// spec happens to have an ingress field must not stop the render, and
+// another engine's NetworkPolicy must not pass for one that admits
+// everything.
+func TestTheNetworkPolicyCheckReadsOnlyNetworkPolicies(t *testing.T) {
+	const nginxOnly = `apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: svc
+spec:
+  podSelector:
+    matchLabels:
+      app: svc
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+`
+	const admitsKEDA = `apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: svc
+spec:
+  podSelector: {}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: keda
+`
+	const keycloak = `apiVersion: k8s.keycloak.org/v2alpha1
+kind: Keycloak
+metadata:
+  name: auth
+spec:
+  ingress:
+    enabled: true
+`
+	const calico = `apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: calico
+spec:
+  selector: app == 'svc'
+  types: [Ingress]
+  ingress:
+    - action: Allow
+      source:
+        namespaceSelector: kubernetes.io/metadata.name == 'ingress-nginx'
+`
+	render := func(manifests ...string) error {
+		c := sleepy()
+		src := Source{Manifests: map[string]string{}}
+		for i, m := range manifests {
+			name := fmt.Sprintf("m%d.yaml", i)
+			c.Manifests = append(c.Manifests, name)
+			src.Manifests[name] = m
+		}
+		_, err := All(mustConfig(t, c), src)
+		return err
+	}
+
+	if err := render(keycloak, admitsKEDA); err != nil {
+		t.Errorf("a custom resource with spec.ingress stopped the render: %v", err)
+	}
+	if err := render(nginxOnly, calico); err == nil {
+		t.Error("a Calico policy was taken for one that admits the interceptor, hiding the nginx-only policy")
+	} else if !strings.Contains(err.Error(), "svc (in m0.yaml)") {
+		t.Errorf("error does not name the policy to fix: %v", err)
 	}
 }

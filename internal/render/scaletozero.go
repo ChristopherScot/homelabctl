@@ -208,7 +208,6 @@ func interceptorAdmitted(c *config.Config, manifests map[string]string) error {
 // networkPolicy is the part of a NetworkPolicy that decides whether the
 // interceptor may reach a pod.
 type networkPolicy struct {
-	Kind     string `yaml:"kind"`
 	Metadata struct {
 		Name      string `yaml:"name"`
 		Namespace string `yaml:"namespace"`
@@ -240,21 +239,40 @@ type labelSelector struct {
 	} `yaml:"matchExpressions"`
 }
 
+// networkPolicies reads the NetworkPolicies in one manifest file.
+//
+// Only networking.k8s.io/v1 counts. Any other document is read no further
+// than its apiVersion and kind: a custom resource's spec may have an
+// ingress field of a different shape, and another engine's NetworkPolicy
+// (Calico's projectcalico.org, say) would decode as a rule with no from:
+// and pass for one that admits everything.
 func networkPolicies(body string) ([]networkPolicy, error) {
 	var out []networkPolicy
 	dec := yaml.NewDecoder(strings.NewReader(body))
 	for {
-		var p networkPolicy
-		err := dec.Decode(&p)
+		var doc yaml.Node
+		err := dec.Decode(&doc)
 		if errors.Is(err, io.EOF) {
 			return out, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if p.Kind == "NetworkPolicy" {
-			out = append(out, p)
+		var head struct {
+			APIVersion string `yaml:"apiVersion"`
+			Kind       string `yaml:"kind"`
 		}
+		if err := doc.Decode(&head); err != nil {
+			return nil, err
+		}
+		if head.APIVersion != "networking.k8s.io/v1" || head.Kind != "NetworkPolicy" {
+			continue
+		}
+		var p networkPolicy
+		if err := doc.Decode(&p); err != nil {
+			return nil, fmt.Errorf("NetworkPolicy does not parse: %w", err)
+		}
+		out = append(out, p)
 	}
 }
 
