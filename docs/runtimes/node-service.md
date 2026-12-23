@@ -186,10 +186,11 @@ spec without anything failing.
 The client has no runtime dependencies of its own - the generator
 vendors its fetch layer into the package - and nothing else needs
 configuring. Node and vite resolve the client's imports from its own
-directory, not from this service's `node_modules`, so if it ever gains
-a dependency, the client's `package.json` is the place to declare it:
-`scripts/build-clients.sh` runs `npm ci` there. Declared in this
-service instead, it would not be found.
+directory, not from this service's `node_modules`. So if the generator
+ever gives the client a dependency, the client's own `package.json`
+declares it - regen writes that file, so it is not one to edit by
+hand - and `scripts/build-clients.sh` installs it there with `npm ci`.
+Declaring it in this service would not help: it would not be found.
 
 That covers the generated client. `scripts/build-clients.sh` builds and
 installs only the `file:` packages that have a `build` script; a linked
