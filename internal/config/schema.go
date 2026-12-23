@@ -1,11 +1,9 @@
 package config
 
-// Schema is the JSON Schema for config.yaml. [Load] validates against it and
-// [WriteSchema] supplies a local copy for editors.
-//
-// Keep the schema in sync with [Config]. TestSchemaCoversConfig checks the
-// top-level YAML field names. It cannot catch changes to nested fields,
-// defaults or constraints.
+// Schema defines the rules for config.yaml that [Load] enforces and supplies
+// editor hints via [WriteSchema]. TestSchemaCoversConfig checks only
+// top-level field names. Check nested fields, defaults and constraints by
+// hand.
 const Schema = `{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "homelab service",

@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// The generated workflow does not publish short Git SHA tags. Using one in a
-// manifest can leave the pod in ImagePullBackOff.
+// The workflow publishes full Git SHAs. A short tag can leave a pod in
+// ImagePullBackOff.
 var abbreviatedSHA = regexp.MustCompile(`:[0-9a-f]{7,12}$`)
 
 // IsAbbreviatedSHA reports whether ref ends in a tag of 7 to 12 lowercase

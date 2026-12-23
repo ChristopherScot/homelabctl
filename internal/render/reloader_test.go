@@ -7,7 +7,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// A running container keeps the old environment value until it restarts.
 func TestReloaderFollowsAnEnvSecretRef(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{
@@ -28,7 +27,6 @@ func TestReloaderFollowsTheServiceSecret(t *testing.T) {
 	}
 }
 
-// The same Secret supplies two variables but needs one watch.
 func TestReloaderMergesBothSources(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "svc/config", Keys: config.EnvKeys("TOKEN")}
@@ -49,7 +47,6 @@ func TestReloaderAbsentWithoutSecrets(t *testing.T) {
 	}
 }
 
-// Duplicate annotations keys can drop the Alloy scrape settings.
 func TestAnnotationsShareOneBlock(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{

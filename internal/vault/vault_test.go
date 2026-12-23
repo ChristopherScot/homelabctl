@@ -49,8 +49,6 @@ func TestNotFoundComesFromA404(t *testing.T) {
 		t.Errorf("ReadRole on a 404 = %v, want ErrNotFound", err)
 	}
 
-	// Vault returns token_ttl in seconds, even for roles written with a
-	// duration string.
 	got, err := c.ReadRole(context.Background(), "svc")
 	if err != nil {
 		t.Fatalf("ReadRole: %v", err)

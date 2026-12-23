@@ -1,5 +1,4 @@
-// Package config reads and validates the service settings in config.yaml. The
-// runtime and manifest renderer share these settings.
+// Package config reads and validates config.yaml.
 package config
 
 import (
@@ -22,31 +21,23 @@ type Config struct {
 	Name string `yaml:"name"`
 	Team string `yaml:"team"`
 
-	// Runtime selects the scaffold and build steps, such as go-service or
-	// node-service.
 	Runtime string `yaml:"runtime"`
 
-	// Module overrides the Go module path that init derives from the
-	// GitHub owner and service name. In a monorepo the default ends in
-	// <repo>/services/<name>. Set Module if consumers fetch the code from
-	// a different path, such as a repository with a go- prefix.
+	// Module overrides the GitHub module path. In a monorepo the default ends
+	// in <repo>/services/<name>.
 	Module string `yaml:"module,omitempty"`
 
-	// Spec enables openapi.yml. The go-service runtime also generates
-	// server and client code. Disabling Spec leaves an existing contract
-	// in place.
+	// Spec enables openapi.yml and, for go-service, code generation. Turning
+	// it off leaves an existing spec in place.
 	Spec bool `yaml:"spec"`
 
-	// Kind selects a Deployment with a Service or a scheduled CronJob.
-	// Both can use the same runtime.
+	// Kind selects a Deployment with a Service or a CronJob.
 	Kind string `yaml:"kind,omitempty"`
 
-	// Schedule is the cron expression for a CronJob. Services must omit
-	// it.
+	// Schedule is required for CronJobs and invalid for services.
 	Schedule string `yaml:"schedule,omitempty"`
 
-	// TimeZone sets the CronJob schedule's time zone. The renderer uses
-	// UTC if this field is empty.
+	// TimeZone defaults to UTC for CronJobs.
 	TimeZone string `yaml:"timeZone,omitempty"`
 
 	Namespace string `yaml:"namespace,omitempty"`
@@ -61,61 +52,49 @@ type Config struct {
 	Probes    *Probes             `yaml:"probes,omitempty"`
 	Resources *Resources          `yaml:"resources,omitempty"`
 
-	// ScaleToZero routes requests through KEDA so an idle service can
-	// scale down to zero pods. Omit the block for a fixed replica count.
+	// ScaleToZero lets KEDA stop idle pods. Omit it for a fixed replica
+	// count.
 	ScaleToZero *ScaleToZero `yaml:"scaleToZero,omitempty"`
 
 	// Hardened runs the container as UID 65532 with a read-only root
 	// filesystem and a writable /tmp. It defaults to true.
 	Hardened bool `yaml:"hardened"`
 
-	// Metrics controls Alloy scrape annotations for /metrics on pods with
-	// a port. It defaults to true.
+	// Metrics enables Alloy scrapes of /metrics by default on pods with a
+	// port.
 	Metrics bool `yaml:"metrics"`
 
-	// MinVersion sets the oldest client version the scaffolded servers
-	// accept. Write v0.3.0 here and send 0.3.0 in Client-Version. The
-	// servers return HTTP 410 Gone on checked routes for older clients.
-	// Missing or unparseable versions pass through.
+	// MinVersion sets the client cutoff on routes that check Client-Version.
+	// With v0.3.0 here, a client sending 0.2.0 gets HTTP 410 Gone. Missing or
+	// malformed versions pass through.
 	//
-	// Raise the minimum to retire a broken client. A browser can keep
-	// polling with old code after a deploy, and a client fix needn't
-	// change the API version. Using the server build as the minimum would
-	// make the result depend on which pod answered during a rollout.
-	//
-	// The renderer skips MIN_VERSION for an empty value or
-	// [DefaultMinVersion]. An explicit env entry takes precedence.
+	// Keep the cutoff independent of the server build so pods agree during a
+	// rollout. An empty value or [DefaultMinVersion] leaves MIN_VERSION
+	// unset. An explicit env entry wins.
 	MinVersion string `yaml:"minVersion,omitempty"`
 
-	// Patches maps a resource kind to a YAML fragment. Mappings merge by
-	// key. A patched list replaces the whole list, including containers.
-	// With ScaleToZero, a Service patch affects only the app's Service.
+	// Patches merges YAML by resource kind. Lists replace the entire list,
+	// including containers. A Service patch affects only the app's Service.
 	Patches map[string]string `yaml:"patches,omitempty"`
 
-	// Overrides maps a generated filename to its replacement. Use Patches
-	// for smaller changes to retain updates to generated defaults.
-	// ScaleToZero forbids both patches and overrides for scale-to-zero.yaml
-	// and kustomization.yaml.
+	// Overrides replaces whole files, so they stop receiving updates.
+	// ScaleToZero forbids patches and overrides for scale-to-zero.yaml and
+	// kustomization.yaml.
 	Overrides map[string]string `yaml:"overrides,omitempty"`
 
-	// Manifests lists files beside config.yaml, such as a PVC or a CNPG
-	// Cluster. Render copies each file unchanged into manifests/ under the
-	// output directory and lists it in the generated kustomization.yaml.
-	// Naming each file keeps stray YAML out of the deployment.
+	// Manifests lists files beside config.yaml to copy unchanged into
+	// manifests/ and include in kustomization.yaml.
 	//
-	// With Argo CD pruning enabled, removing a file from this list can
-	// delete its resources on the next sync. Protect data-bearing
-	// resources with the annotation argocd.argoproj.io/sync-options:
-	// Prune=false.
+	// Removing a file can let Argo CD prune its resources on the next sync.
+	// Protect data with argocd.argoproj.io/sync-options: Prune=false.
 	Manifests []string `yaml:"manifests,omitempty"`
 }
 
 type Image struct {
-	// Repository is the lowercase registry path without a tag. Init
-	// defaults to ghcr.io/<owner>/<name>, or ghcr.io/<owner>/<repo>-<name>
-	// in a monorepo. The generated workflow logs in to GHCR with
-	// GITHUB_TOKEN. For another registry, change the login step and
-	// preserve that edit when overwriting the workflow.
+	// Repository is a lowercase image path without a tag. Init uses
+	// ghcr.io/<owner>/<name>, or ghcr.io/<owner>/<repo>-<name> in a monorepo.
+	// For another registry, change the workflow's GHCR login step after each
+	// overwrite.
 	Repository string `yaml:"repository,omitempty"`
 }
 
@@ -124,28 +103,24 @@ type Image struct {
 type Secrets struct {
 	VaultPath string `yaml:"vaultPath"`
 
-	// Keys maps Vault properties to environment variables.
 	Keys []SecretKey `yaml:"keys"`
 }
 
-// SecretKey maps one environment variable to a Vault property. A bare variable
-// name selects the lowercase property. Use a mapping if the property has a
-// different name or path.
+// SecretKey maps an environment variable to a Vault property. A bare name
+// selects the lowercase property at vaultPath.
 //
 //	keys:
 //	  - NTFY_TOKEN              # reads ntfy_token at vaultPath
 //	  - SHLINK_API_KEY: api-key # reads api-key at vaultPath
 //	  - TOKEN: ntfy/config/grafana_token
 //
-// The External Secrets Operator (ESO) checks for the property at sync time. A
-// typo can pass config validation and leave the Secret out of sync.
+// Only the External Secrets Operator (ESO) checks that the property exists,
+// at sync time.
 type SecretKey struct {
-	Env      string // the environment variable inside the pod
-	Property string // the property at the effective Vault path
+	Env      string
+	Property string
 
-	// Path overrides vaultPath for this key. Use it to share a credential
-	// without copying it and rotating both copies. The ExternalSecret
-	// keeps the same role, which needs read access to each referenced
+	// Path overrides vaultPath. The same Vault role needs read access to each
 	// path.
 	Path string
 }
@@ -158,8 +133,8 @@ func (k SecretKey) PathUnder(vaultPath string) string {
 	return vaultPath
 }
 
-// MarshalYAML uses a bare name whenever the decoder can infer the property and
-// no path would be lost. All other keys need a single-entry mapping.
+// MarshalYAML uses a bare name when the property is implicit and the path is
+// empty.
 func (k SecretKey) MarshalYAML() (any, error) {
 	if k.Path == "" && k.Property == strings.ToLower(k.Env) {
 		return k.Env, nil
@@ -213,10 +188,8 @@ func (k *SecretKey) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// EnvValue holds a literal or a key from an existing Kubernetes Secret. For
-// example, map DATABASE_URL to the uri key in a Secret that CloudNativePG
-// rotates. Naming each variable lets the drift check compare the config with
-// the pod even when the operator uses different key names.
+// EnvValue holds a literal or a key in a Kubernetes Secret. For example,
+// DATABASE_URL can follow CloudNativePG's rotating uri key.
 type EnvValue struct {
 	// Literal supplies the value if Secret is nil.
 	Literal string
@@ -224,13 +197,11 @@ type EnvValue struct {
 	Secret *SecretKeyRef
 }
 
-// SecretKeyRef identifies one key in a Kubernetes Secret.
 type SecretKeyRef struct {
 	Name string `yaml:"name"`
 	Key  string `yaml:"key"`
 }
 
-// EnvLiteral wraps a literal environment value.
 func EnvLiteral(v string) EnvValue { return EnvValue{Literal: v} }
 
 // UnmarshalYAML accepts a scalar or a secretKeyRef with both name and key.
@@ -254,7 +225,6 @@ func (v *EnvValue) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// MarshalYAML writes a secretKeyRef mapping or a literal scalar.
 func (v EnvValue) MarshalYAML() (any, error) {
 	if v.Secret != nil {
 		return map[string]any{"secretKeyRef": v.Secret}, nil
@@ -262,9 +232,8 @@ func (v EnvValue) MarshalYAML() (any, error) {
 	return v.Literal, nil
 }
 
-// IngressHost configures a hostname. A bare name uses [Certifiable] to decide
-// whether to request a certificate. Set tls to false if the ACME challenge
-// would fail for an otherwise eligible name.
+// IngressHost uses [Certifiable] for the TLS default. Set tls to false if the
+// ACME challenge would fail.
 //
 //	hosts:
 //	  - argo.home.chrisscotmartin.com   # HTTPS
@@ -275,8 +244,7 @@ type IngressHost struct {
 	Name string
 	TLS  bool
 
-	// Public overrides ingress.public for this host. With a LAN default,
-	// set it to true to expose one hostname.
+	// Public overrides ingress.public for this host.
 	Public *bool
 
 	// RateLimitRPS sets the ingress-nginx limit for this host's routes.
@@ -293,8 +261,7 @@ func (h IngressHost) IsPublic(ingressDefault bool) bool {
 	return ingressDefault
 }
 
-// UnmarshalYAML accepts a hostname or a mapping with name and optional tls,
-// public and rateLimitRPS settings.
+// UnmarshalYAML accepts a hostname or a mapping with per-host settings.
 func (h *IngressHost) UnmarshalYAML(value *yaml.Node) error {
 	var name string
 	if err := value.Decode(&name); err == nil {
@@ -323,8 +290,7 @@ func (h *IngressHost) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
-// MarshalYAML writes a bare hostname if decoding it would preserve all
-// settings. Otherwise it writes a mapping.
+// MarshalYAML writes a bare hostname if it preserves all settings.
 func (h IngressHost) MarshalYAML() (any, error) {
 	if h.TLS == Certifiable(h.Name) && h.Public == nil && h.RateLimitRPS == 0 {
 		return h.Name, nil
@@ -348,9 +314,6 @@ func IngressHosts(names ...string) []IngressHost {
 	return out
 }
 
-// vaultPathProblem reports a malformed Vault path or returns an empty string.
-// Both the Vault policy and the ExternalSecret need a literal path to the
-// same secret. Check the service default and each per-key override.
 func vaultPathProblem(path string) string {
 	switch {
 	case strings.ContainsAny(path, "*+"):
@@ -365,9 +328,8 @@ func vaultPathProblem(path string) string {
 	return ""
 }
 
-// Certifiable reports whether to request TLS by default. It excludes single
-// labels, known special-use suffixes and the .lab names this cluster uses on
-// the LAN. It checks neither domain ownership nor ACME challenge reachability.
+// Certifiable selects TLS by default except for single labels, special-use
+// suffixes and .lab. It cannot verify ownership or ACME reachability.
 func Certifiable(host string) bool {
 	i := strings.LastIndex(host, ".")
 	if i < 0 {
@@ -384,33 +346,27 @@ func Certifiable(host string) bool {
 }
 
 type Ingress struct {
-	// Hosts lists the service's names. At least one must enable TLS.
-	// Render groups hosts by ingress class, TLS and rate limit. Each TLS
-	// group uses a Secret named <ingress-name>-tls.
+	// Hosts requires at least one TLS host. Each TLS group gets its own
+	// <ingress-name>-tls Secret.
 	Hosts []IngressHost `yaml:"hosts"`
-	// Public sets the controller for hosts without an override. False
-	// keeps them on the LAN. True exposes them through the internet-facing
-	// controller.
+	// Public routes hosts through the internet-facing controller unless they
+	// opt out. The default is LAN only.
 	Public bool `yaml:"public,omitempty"`
 	// Authelia enables forward authentication for the entire ingress. The
 	// sign-in host resolves on the LAN, so all hosts must be private.
 	Authelia bool `yaml:"authelia,omitempty"`
 
-	// Path is the URL prefix, defaulting to /. For a prefix like /api,
-	// nginx forwards /api/pokemon to the service as /pokemon. Services
-	// sharing a hostname must coordinate their prefixes because render
-	// sees one service at a time.
+	// Path defaults to /. With /api, nginx forwards /api/pokemon as /pokemon.
+	// Coordinate prefixes across services that share a host.
 	Path string `yaml:"path,omitempty"`
 }
 
 type Probes struct {
-	// Path sets the liveness endpoint and supplies the default for
-	// readiness.
+	// Path sets the liveness probe and the default readiness probe.
 	Path string `yaml:"path,omitempty"`
 
-	// ReadyPath overrides the readiness endpoint. A service can fail
-	// readiness while its database is unavailable, keeping traffic away
-	// without triggering a liveness restart.
+	// ReadyPath can stop traffic during a database outage without triggering
+	// a restart.
 	ReadyPath string `yaml:"readyPath,omitempty"`
 }
 
@@ -432,10 +388,9 @@ type Resources struct {
 	MemoryLimit   string `yaml:"memoryLimit,omitempty"`
 }
 
-// ScaleToZero configures the KEDA HTTP interceptor. The service's
-// replicas setting caps the number of pods KEDA can start.
+// ScaleToZero routes requests through the KEDA HTTP interceptor. Replicas
+// caps the pod count.
 type ScaleToZero struct {
-	// IdleSeconds sets the cooldown before KEDA scales down to zero.
 	IdleSeconds int `yaml:"idleSeconds,omitempty"`
 
 	// WakingPage names an HTML file beside config.yaml. While the pod
@@ -444,16 +399,13 @@ type ScaleToZero struct {
 	WakingPage string `yaml:"wakingPage,omitempty"`
 }
 
-// DefaultIdleSeconds keeps the service running for 15 minutes after use.
 const DefaultIdleSeconds = 900
 
-// Workload kinds for generated Kubernetes manifests.
 const (
 	KindService = "service"
 	KindCronJob = "cronjob"
 
-	// DefaultMinVersion is the explicit equivalent of omitting minVersion.
-	// Both leave MIN_VERSION unset unless env supplies it.
+	// DefaultMinVersion leaves MIN_VERSION unset unless env supplies it.
 	DefaultMinVersion = "v0.0.1"
 )
 
@@ -462,47 +414,38 @@ var validKinds = map[string]bool{KindService: true, KindCronJob: true}
 // DefaultPort is the container port for a service. CronJobs get no default port.
 const DefaultPort = 3000
 
-// DefaultProbePath is the health endpoint in the service templates.
 const DefaultProbePath = "/healthz"
 
-// IsCronJob reports whether the workload runs on a schedule.
 func (c *Config) IsCronJob() bool { return c.Kind == KindCronJob }
 
 var nameRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
-// Defaults returns a fresh Config for each decode. Loading YAML over it
-// preserves omitted settings while honouring explicit false values. Each
-// caller gets its own Probes and Resources.
+// Defaults returns a fresh Config. Decode YAML over it to distinguish omitted
+// booleans from explicit false values.
 //
-// Set collection defaults in applyDefaults. yaml.v3 merges a decoded map into
-// an existing one, which can leave unwanted entries, but replaces a slice.
-// Fields that depend on the workload kind or runtime also need to wait for
-// decoding.
+// Defer map defaults to applyDefaults. yaml.v3 merges maps, so entries absent
+// from the file could survive.
 func Defaults() Config {
 	return Config{
-		Kind:     KindService,
-		Replicas: 1,
-		Hardened: true,
-		Metrics:  true,
-		Spec:     true,
-		// Leave MinVersion empty so init omits it from new configs.
-		Probes: &Probes{Path: DefaultProbePath},
-		// Leave memory settings empty until Complete knows the
-		// runtime.
+		Kind:      KindService,
+		Replicas:  1,
+		Hardened:  true,
+		Metrics:   true,
+		Spec:      true,
+		Probes:    &Probes{Path: DefaultProbePath},
 		Resources: &Resources{CPURequest: "10m"},
 	}
 }
 
-// Load reads config.yaml, checks it against [Schema], then applies defaults
-// and validates the result.
+// Load checks config.yaml against [Schema], applies defaults and validates
+// the result.
 func Load(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
 	}
 
-	// Check the raw input before applying defaults. Otherwise a value like
-	// replicas: 0 would look like an omitted setting.
+	// Applying defaults first would mask an explicit replicas: 0.
 	if err := validateAgainstSchema(b); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -510,7 +453,6 @@ func Load(path string) (*Config, error) {
 	c := Defaults()
 	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)
-	// For empty input, let Validate name the missing fields.
 	if err := d.Decode(&c); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
@@ -520,8 +462,6 @@ func Load(path string) (*Config, error) {
 	return &c, nil
 }
 
-// applyDefaults fills settings derived from other fields and supplies missing
-// values for configs built in Go.
 func (c *Config) applyDefaults() {
 	if c.Kind == "" {
 		c.Kind = KindService
@@ -529,13 +469,11 @@ func (c *Config) applyDefaults() {
 	if c.Namespace == "" {
 		c.Namespace = c.Name
 	}
-	// In Go, zero means unset. Load rejects an explicit replicas: 0 in
-	// YAML before reaching this point.
+	// Only Go callers can use zero for an omitted replica count.
 	if c.Replicas == 0 {
 		c.Replicas = 1
 	}
-	// CronJobs get no default port. A nonzero port also enables scrape
-	// annotations when Metrics is set.
+	// CronJobs opt into a port for metrics.
 	if c.Port == 0 && !c.IsCronJob() {
 		c.Port = DefaultPort
 	}
@@ -557,14 +495,12 @@ func (c *Config) applyDefaults() {
 	if c.Resources.MemoryLimit == "" {
 		c.Resources.MemoryLimit = limit
 	}
-	// Setting this in Defaults would enable scaling for every service.
 	if c.ScaleToZero != nil && c.ScaleToZero.IdleSeconds == 0 {
 		c.ScaleToZero.IdleSeconds = DefaultIdleSeconds
 	}
 }
 
-// memoryDefaults gives Node services room for V8 and Fastify. The 64Mi limit
-// used for Go led to an OOM kill on pokedex-web after five hours.
+// pokedex-web ran out of memory after five hours under the 64Mi Go limit.
 func memoryDefaults(runtime string) (request, limit string) {
 	switch runtime {
 	case "node-service":
@@ -574,15 +510,14 @@ func memoryDefaults(runtime string) (request, limit string) {
 	}
 }
 
-// Complete applies defaults in place before calling [Config.Validate]. The
-// defaults remain in effect even if validation fails.
+// Complete applies defaults in place, even if [Config.Validate] fails.
 func (c *Config) Complete() error {
 	c.applyDefaults()
 	return c.Validate()
 }
 
-// Validate reports configuration problems together without changing c. [Load]
-// checks the file against [Schema] separately.
+// Validate reports problems together without mutating c. Only [Load] checks
+// the YAML against [Schema].
 func (c Config) Validate() error {
 	var errs []string
 	add := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
@@ -614,8 +549,7 @@ func (c Config) Validate() error {
 	if c.Runtime == "" {
 		add("runtime is required; see `homelabctl init --help` for the registered runtimes")
 	}
-	// Require a canonical version. semver.IsValid also accepts shortened
-	// versions like "v0.3".
+	// semver.IsValid accepts shorthand like "v0.3".
 	if c.MinVersion != "" && semver.Canonical(c.MinVersion) != c.MinVersion {
 		add("minVersion %q is not a full semantic version; write all three parts with the leading v, as `v0.3.0`", c.MinVersion)
 	}
@@ -642,7 +576,6 @@ func (c Config) Validate() error {
 			}
 			seenEnv[k.Env] = true
 
-			// A trailing slash leaves no property for ESO to read.
 			if k.Property == "" {
 				add("secrets.keys %s names no property", k.Env)
 			}
@@ -661,8 +594,6 @@ func (c Config) Validate() error {
 			add("ingress.hosts must list at least one hostname")
 		}
 		if p := c.Ingress.Path; p != "" {
-			// Trailing or repeated slashes interfere with the nginx
-			// prefix rewrite.
 			switch {
 			case !strings.HasPrefix(p, "/"):
 				add("ingress.path %q must start with /", p)
@@ -685,8 +616,6 @@ func (c Config) Validate() error {
 			if h.TLS {
 				certified++
 			}
-			// Catch requests for private names before cert-manager
-			// retries an order that cannot succeed.
 			if h.TLS && !Certifiable(h.Name) {
 				add("ingress.hosts[%d]: %q asks for tls, but no public CA will issue for it - "+
 					"a single-label name or a private suffix cannot be validated", i, h.Name)
@@ -696,8 +625,6 @@ func (c Config) Validate() error {
 			add("ingress.hosts has no name that can get a certificate, so the service would be plain HTTP only; " +
 				"add an externally-resolvable hostname, or drop the ingress")
 		}
-		// Check the effective controller for each host, including
-		// overrides.
 		if c.Ingress.Authelia {
 			for _, h := range c.Ingress.Hosts {
 				if h.IsPublic(c.Ingress.Public) {

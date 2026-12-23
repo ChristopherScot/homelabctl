@@ -7,13 +7,12 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// Services with a single health endpoint would fail readiness if the renderer
-// assumed they also served /readyz.
+// Older services may serve only /healthz.
 func TestProbesAreUnchangedWithoutReadyPath(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		probes *config.Probes
-		want   string // shared probe path
+		want   string
 	}{
 		{"unset", nil, config.DefaultProbePath},
 		{"path only", &config.Probes{Path: "/healthz"}, "/healthz"},
@@ -22,8 +21,6 @@ func TestProbesAreUnchangedWithoutReadyPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := tc.probes.Readiness()
 			if tc.probes == nil {
-				// The accessor also handles a nil receiver before Complete
-				// runs.
 				if got != config.DefaultProbePath {
 					t.Fatalf("Readiness() on a nil Probes = %q, want %q", got, config.DefaultProbePath)
 				}

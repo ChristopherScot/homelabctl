@@ -21,7 +21,6 @@ func TestValidateReportsAllProblemsAtOnce(t *testing.T) {
 	}
 }
 
-// Off-LAN clients cannot resolve the Authelia sign-in host.
 func TestPublicIngressRejectsAuthelia(t *testing.T) {
 	c := &Config{Name: "a", Team: "t", Runtime: "go-service",
 		Ingress: &Ingress{Hosts: IngressHosts("h.example.com"), Public: true, Authelia: true}}
@@ -75,9 +74,8 @@ func TestCronJobValidation(t *testing.T) {
 	}
 }
 
-// A caller may fix one field and validate the same Config again.
 func TestValidateDoesNotMutate(t *testing.T) {
-	c := Config{Name: "svc"} // missing team and runtime
+	c := Config{Name: "svc"}
 	if err := c.Validate(); err == nil {
 		t.Fatal("Validate() accepted a config with no runtime or image")
 	}
@@ -154,8 +152,6 @@ func TestTypoIsRejected(t *testing.T) {
 	}
 }
 
-// The old top-level key check missed ingress.publik and left the service on
-// the LAN.
 func TestNestedTypoIsRejected(t *testing.T) {
 	_, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"ingress:\n  hosts: [h.example.com]\n  publik: true\n")
@@ -227,8 +223,7 @@ func TestMultiEntrySecretKeyMappingIsRejected(t *testing.T) {
 	}
 }
 
-// ESO looks up literal keys. The same path goes into a Vault policy where a
-// wildcard could widen access.
+// A wildcard in an ESO path could grant extra access in the Vault policy.
 func TestVaultPathMustNameOneLiteralPath(t *testing.T) {
 	for _, bad := range []string{"*", "shlink/*", "kv/*", "../other", "a/../../b", "/leading", "trailing/"} {
 		c := Defaults()
@@ -240,7 +235,6 @@ func TestVaultPathMustNameOneLiteralPath(t *testing.T) {
 	}
 }
 
-// A redirector can read the API key of the service it fronts.
 func TestVaultPathMayNameAnotherService(t *testing.T) {
 	for _, ok := range []string{"shlink", "approvald/config", "mysvc", "team/mysvc/config"} {
 		c := Defaults()
@@ -333,8 +327,6 @@ func TestReplicasAboveOneAreValid(t *testing.T) {
 			t.Errorf("replicas: %d was rejected: %v", n, err)
 		}
 	}
-	// Complete treats zero as unset in Go. For YAML input, Load rejects
-	// replicas: 0 before calling Complete.
 	c := Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "platform", "go-service"
 	c.Port = 8080
@@ -398,7 +390,6 @@ func TestSecretKeyRoundTrips(t *testing.T) {
 	}
 }
 
-// Per-key paths also go into the Vault policy.
 func TestSecretKeyPathMustNameOneLiteralPath(t *testing.T) {
 	for _, bad := range []string{"*/x", "kv/*/x", "../other/x", "/leading/x"} {
 		c := Defaults()
@@ -454,8 +445,7 @@ func TestMinVersionDefaultsToAbsent(t *testing.T) {
 	}
 }
 
-// Init marshals the Config. An earlier IngressHost.MarshalYAML dropped
-// rateLimitRPS when rewriting the file.
+// Init used to drop rateLimitRPS when it rewrote config.yaml.
 func TestAnIngressHostSurvivesARoundTrip(t *testing.T) {
 	yes := true
 	for _, h := range []IngressHost{

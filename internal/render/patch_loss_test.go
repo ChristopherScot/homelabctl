@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// This patch reproduced the pokedex sync failure. Adding DATABASE_URL under
-// containers replaced the list and removed the generated image.
 const outagePatch = `spec:
   template:
     spec:
@@ -29,8 +27,6 @@ func TestPatchThatStripsTheContainerIsRefused(t *testing.T) {
 		t.Fatal("render succeeded; the patch silently removed the container's image")
 	}
 
-	// Name the missing field and point to the env setting that avoids
-	// replacing containers.
 	for _, want := range []string{"image", "removed", "env:"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q:\n%s", want, err)
@@ -56,8 +52,6 @@ func TestPatchThatAddsAnAnnotationIsFine(t *testing.T) {
 	}
 }
 
-// The guard checks for missing top-level fields. A patch may still change
-// nested values.
 func TestPatchThatRestatesTheContainerIsAllowed(t *testing.T) {
 	whole := findOutput(t, mustConfig(t, base()), "deployment.yaml")
 	if !strings.Contains(whole, "image:") {
@@ -99,7 +93,6 @@ func TestPatchThatRestatesTheContainerIsAllowed(t *testing.T) {
 	}
 }
 
-// CronJobs nest the pod template under jobTemplate.spec.
 func TestGuardCoversCronJobs(t *testing.T) {
 	c := base()
 	c.Kind = "cronjob"

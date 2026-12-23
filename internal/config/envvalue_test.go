@@ -63,7 +63,6 @@ func TestEnvValueRejectsIncompleteRef(t *testing.T) {
 }
 
 func TestEnvValueRoundTrips(t *testing.T) {
-	// Use struct field order for the exact YAML comparison.
 	const src = "DATABASE_URL:\n    secretKeyRef:\n        name: pokedex-db-app\n        key: uri\nLOG_LEVEL: debug\n"
 
 	var decoded map[string]EnvValue

@@ -6,8 +6,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Gio's headless renderer uses Mesa EGL on the CI runner. Set EGL_PLATFORM on
-// the test step so it can draw without a display.
 func TestGoMobileCIGivesHeadlessRenderingAGPU(t *testing.T) {
 	const name = "go-mobile"
 	r, err := Get(name)

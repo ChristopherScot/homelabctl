@@ -1,10 +1,6 @@
-// Package render builds Kubernetes manifests and Argo CD ApplicationSet input
-// for one service. The caller supplies repository details and any extra
-// manifest contents so the renderer needs no checkout.
-//
-// Keep Kubernetes-specific choices such as resource patches here. A second
-// deployment target could share [Output] but would need its own rules for
-// settings such as resource limits and pod security.
+// Package render builds Kubernetes manifests and Argo CD ApplicationSet
+// parameters for one service. Callers supply repository details and local
+// files through [Source].
 package render
 
 import (
@@ -22,12 +18,10 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// ImagePlaceholder marks the image reference in patches and overrides. Replace
-// it as literal text so templates for tools like ESO keep their own
-// expressions.
+// ImagePlaceholder marks a literal substitution. Parsing overrides as
+// templates could consume ESO expressions.
 const ImagePlaceholder = "{{ .ImageURL }}"
 
-// Output is one rendered file.
 type Output struct {
 	Path string
 	Body string
@@ -52,25 +46,21 @@ func UnknownOverrides(c *config.Config, outs []Output) []string {
 	return unknown
 }
 
-// imageRef uses :latest for repeatable renders. In this setup
-// argocd-image-updater pins the digest on the live Application, so CI can
-// compare the committed manifests without looking up a build.
+// Render :latest so CI can compare files across builds. Argo CD Image Updater
+// pins the digest on the live Application.
 func imageRef(c *config.Config) string {
 	return c.Image.Repository + ":latest"
 }
 
-// ManifestDir holds user-supplied manifests below the service's output
-// directory. A file named service.yaml there cannot overwrite the generated
-// Service at the root.
+// ManifestDir isolates user files from generated names such as service.yaml.
 const ManifestDir = "manifests"
 
 func manifestPath(name string) string {
 	return ManifestDir + "/" + name
 }
 
-// Files lists the output paths for c without rendering them. Init uses it to
-// validate --overwrite before the Git remote or manifest contents are
-// available.
+// Files lists the paths [All] would write. Init checks --overwrite before it
+// has a Git remote or manifest contents.
 func Files(c *config.Config) []string {
 	paths := make([]string, 0, 8)
 	for _, f := range selectedFiles(c, Source{}) {
@@ -83,15 +73,11 @@ func Files(c *config.Config) []string {
 	return paths
 }
 
-// selected pairs an output path with its renderer so Files can skip rendering.
 type selected struct {
 	path string
 	body func(c *config.Config, imageRef string) string
 }
 
-// selectedFiles chooses the generated resources for both [Files] and [All].
-// They add the Kustomization and ApplicationSet input after the resource list.
-// Only All needs src because Files never calls the render functions.
 func selectedFiles(c *config.Config, src Source) []selected {
 	var out []selected
 	if c.IsCronJob() {
@@ -112,9 +98,8 @@ func selectedFiles(c *config.Config, src Source) []selected {
 	return out
 }
 
-// All renders a service's resources, Kustomization and ApplicationSet input.
-// If rendering fails, it returns no files so callers cannot publish partial
-// output or skip a failed patch.
+// All renders the resources, Kustomization and ApplicationSet parameters
+// together. Any error discards the entire result.
 func All(c *config.Config, src Source) ([]Output, error) {
 	imageRef := imageRef(c)
 	if s := c.ScaleToZero; s != nil && s.WakingPage != "" && src.WakingPage == "" {
@@ -141,16 +126,14 @@ func All(c *config.Config, src Source) ([]Output, error) {
 
 	for _, f := range selectedFiles(c, src) {
 		if f.path == ScaleToZeroFile {
-			// Keep application patches and overrides away from KEDA.
-			// Otherwise a Service patch would also change its alias.
+			// Keep Service patches off KEDA's alias.
 			out = append(out, Output{Path: f.path, Body: f.body(c, imageRef)})
 			continue
 		}
 		add(f.path, f.body(c, imageRef))
 	}
-	// Copy user manifests outside add so patches and overrides cannot
-	// change them. A repeated filename would put the same resource in the
-	// Kustomization twice.
+	// Bypass add to keep patches and overrides out of user manifests.
+	// Duplicate names would repeat a Kustomize input.
 	seen := map[string]bool{}
 
 	for _, name := range c.Manifests {
@@ -170,7 +153,6 @@ func All(c *config.Config, src Source) ([]Output, error) {
 		}
 		out = append(out, Output{Path: manifestPath(name), Body: body})
 	}
-	// Report a failed patch before checking the incomplete file set.
 	if err != nil {
 		return nil, err
 	}
@@ -191,8 +173,7 @@ func All(c *config.Config, src Source) ([]Output, error) {
 		return nil, fmt.Errorf("overrides name file(s) this service does not generate: %s (it renders: %s)",
 			strings.Join(unknown, ", "), strings.Join(resourceNames(out), ", "))
 	}
-	// ApplicationSet input must stay outside the Kustomization and bypass
-	// patches and overrides.
+	// Exclude ApplicationSet input from Kustomize, patches and overrides.
 	entry, err := AppEntry(c, src)
 	if err != nil {
 		return nil, err
@@ -208,9 +189,8 @@ func All(c *config.Config, src Source) ([]Output, error) {
 	return out, nil
 }
 
-// ShadowedPatches reports each patch kind found in an override as "Kind (in
-// path)". An override bypasses patching. A kind can still appear in the
-// output, so UnknownPatchKinds cannot detect this case.
+// ShadowedPatches lists patches an override bypasses as "Kind (in path)". The
+// kind can still exist in the output.
 func ShadowedPatches(c *config.Config, outs []Output) []string {
 	if len(c.Patches) == 0 || len(c.Overrides) == 0 {
 		return nil
@@ -251,13 +231,11 @@ func UnknownPatchKinds(c *config.Config, outs []Output) []string {
 	return unknown
 }
 
-// validManifest requires at least one non-null document and checks each one
-// for apiVersion and kind. It accepts custom resources without knowing their
-// schemas. A malformed file can block the entire Kustomize build.
+// validManifest requires at least one non-null document and an apiVersion and
+// kind in each. It accepts custom resources.
 func validManifest(name, body string) error {
-	// Decode the stream to handle CRLF and separators like "--- # note".
-	// Splitting on a fixed delimiter can leave later documents unchecked
-	// because yaml.Unmarshal reads the first document.
+	// yaml.Unmarshal checks only the first document. A split on "---" misses
+	// cases like CRLF or trailing comments.
 	dec := yaml.NewDecoder(strings.NewReader(body))
 	docs := 0
 	for {
@@ -269,7 +247,6 @@ func validManifest(name, body string) error {
 		if err != nil {
 			return fmt.Errorf("manifest %s: %w", name, err)
 		}
-		// Skip empty and comment-only documents.
 		if node == nil {
 			continue
 		}
@@ -285,8 +262,8 @@ func validManifest(name, body string) error {
 	return nil
 }
 
-// resourceNames lists Kustomize inputs, excluding the Kustomization itself and
-// the ApplicationSet parameters.
+// resourceNames excludes the Kustomization itself and ApplicationSet
+// parameters.
 func resourceNames(out []Output) []string {
 	var names []string
 	for _, o := range out {
@@ -298,9 +275,7 @@ func resourceNames(out []Output) []string {
 	return names
 }
 
-// kustomization lets Argo CD apply the image digest override. Without this
-// file Argo CD treats the output as a plain directory and the image updater
-// skips the app.
+// Argo CD needs a Kustomization to apply image digest overrides.
 func kustomization(c *config.Config, out []Output) string {
 	var b strings.Builder
 	b.WriteString("# Image Updater pins the digest for :latest on the live Argo CD\n")
@@ -315,10 +290,8 @@ func kustomization(c *config.Config, out []Output) string {
 	return b.String()
 }
 
-// deployment sets pod security options without labelling the shared Namespace.
-// A restricted admission policy on the Namespace could prevent other workloads
-// from restarting after a rollout or node drain. The homelab ApplicationSet
-// uses CreateNamespace=true.
+// Restrict the pod here. A namespace admission policy could block other
+// workloads from restarting after a drain.
 func deployment(c *config.Config, imageRef string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `apiVersion: apps/v1
@@ -359,8 +332,6 @@ spec:
 `, c.Name, c.Namespace, c.Name, c.Team, replicas(c), c.Name, metricsAnnotations(c), c.Name, c.Team, serviceAccountName(c), c.Name, imageRef, c.Port)
 
 	b.WriteString(containerBody(c, "          "))
-	// Poll readiness more often so the Service can stop sending traffic to
-	// a struggling pod before liveness failures trigger a restart.
 	fmt.Fprintf(&b, `          readinessProbe:
             httpGet:
               path: %s
@@ -388,7 +359,6 @@ spec:
 	return b.String()
 }
 
-// replicas omits the field when KEDA controls the Deployment.
 func replicas(c *config.Config) string {
 	if c.ScaleToZero != nil {
 		return "  # The ScaledObject in " + ScaleToZeroFile + " controls replicas.\n" +
@@ -398,8 +368,6 @@ func replicas(c *config.Config) string {
 	return fmt.Sprintf("  replicas: %d\n", c.Replicas)
 }
 
-// serviceAccountName sets the pod's account to the one bound to its Vault
-// role. Omit the field if the service has no secrets block.
 func serviceAccountName(c *config.Config) string {
 	sa := c.ServiceAccountName()
 	if sa == "" {
@@ -408,12 +376,10 @@ func serviceAccountName(c *config.Config) string {
 	return fmt.Sprintf("      serviceAccountName: %s\n", sa)
 }
 
-// metricsAnnotations combines Alloy and Reloader settings under one
-// annotations key. Two separate blocks would produce a duplicate YAML key.
+// Alloy and Reloader must share one annotations key.
 func metricsAnnotations(c *config.Config) string {
 	var lines []string
 
-	// Alloy needs a port to scrape. CronJobs omit it by default.
 	if c.Metrics && c.Port != 0 {
 		lines = append(lines,
 			`        k8s.grafana.com/scrape: "true"`,
@@ -421,10 +387,9 @@ func metricsAnnotations(c *config.Config) string {
 			fmt.Sprintf(`        k8s.grafana.com/metrics.portNumber: "%d"`, c.Port))
 	}
 
-	// Containers read these values at startup. This annotation lists
-	// the Secrets, but Reloader v1.4.16 looks for a different key by
-	// default (secret.reloader.stakater.com/reload). Verify the rollout
-	// after rotation.
+	// Reloader v1.4.16 expects secret.reloader.stakater.com/reload by
+	// default. Verify the rollout after rotation because pods read these
+	// values only at startup.
 	if names := reloadSecrets(c); len(names) > 0 {
 		lines = append(lines, fmt.Sprintf(
 			`        reloader.stakater.com/secret-reload-on-change: %q`,
@@ -437,8 +402,6 @@ func metricsAnnotations(c *config.Config) string {
 	return "      annotations:\n" + strings.Join(lines, "\n") + "\n"
 }
 
-// reloadSecrets returns sorted, distinct Secret names from the secrets block
-// and env references.
 func reloadSecrets(c *config.Config) []string {
 	seen := map[string]bool{}
 	if c.Secrets != nil {
@@ -460,8 +423,6 @@ func reloadSecrets(c *config.Config) []string {
 	return out
 }
 
-// containerBody renders the common container fields at the caller's
-// indentation. The Deployment adds its own probes.
 func containerBody(c *config.Config, pad string) string {
 	var b strings.Builder
 	b.WriteString(indentBlock(`# Reuse a cached image when the digest matches. Without a digest,
@@ -469,14 +430,11 @@ func containerBody(c *config.Config, pad string) string {
 # Check spec.source.kustomize.images on the live Argo CD Application.
 imagePullPolicy: IfNotPresent
 `, pad))
-	// Seed the defaults before applying explicit env values so each
-	// variable appears once. A job without a port needs no PORT variable.
+	// Apply explicit env values last so each variable appears once.
 	env := map[string]config.EnvValue{}
 	if c.Port != 0 {
 		env["PORT"] = config.EnvLiteral(strconv.Itoa(c.Port))
 	}
-	// The server reads MIN_VERSION at startup. Changing the minimum
-	// requires a restart but no rebuild.
 	if c.MinVersion != "" && c.MinVersion != config.DefaultMinVersion {
 		env["MIN_VERSION"] = config.EnvLiteral(c.MinVersion)
 	}
@@ -493,7 +451,6 @@ imagePullPolicy: IfNotPresent
 			keys = append(keys, k)
 		}
 	}
-	// Omit an empty env block to avoid a null value.
 	if len(keys) > 0 {
 		b.WriteString(pad + "env:\n")
 	}
@@ -535,8 +492,6 @@ imagePullPolicy: IfNotPresent
 	return b.String()
 }
 
-// cronJob renders a scheduled workload with the same container settings as a
-// Deployment.
 func cronJob(c *config.Config, imageRef string) string {
 	var b strings.Builder
 	tz := c.TimeZone
@@ -578,9 +533,7 @@ spec:
             - name: %s
               image: %s
 `, c.Name, c.Namespace, c.Name, c.Team, c.Schedule, tz,
-		// The CronJob pod template sits two levels deeper than a
-		// Deployment's. Four more spaces keep the annotations under
-		// metadata.
+		// CronJob nests the pod template two levels deeper than Deployment.
 		indentBlock(metricsAnnotations(c), "    "), c.Name, c.Team,
 		indentBlock(serviceAccountName(c), "    "),
 		c.Name, imageRef)
@@ -595,7 +548,6 @@ spec:
 	return b.String()
 }
 
-// indentBlock adds pad to each nonblank line of a YAML fragment.
 func indentBlock(s, pad string) string {
 	if s == "" {
 		return ""
@@ -611,8 +563,8 @@ func indentBlock(s, pad string) string {
 	return b.String()
 }
 
-// servicePort is the Service port used by the Ingress or InterceptorRoute.
-// The container listens on the target port from config.yaml.
+// Ingress and InterceptorRoute use servicePort. The container listens on the
+// configured target port.
 const servicePort = 80
 
 func service(c *config.Config) string {
@@ -630,13 +582,10 @@ spec:
 `, c.Name, c.Namespace, c.Name, servicePort, c.Port)
 }
 
-// ESOAPIVersion is the API version for both SecretStore and ExternalSecret.
-// The check command compares it with kubectl api-resources output. If an ESO
-// upgrade drops this version, update it here and re-render affected services.
+// ESOAPIVersion applies to SecretStore and ExternalSecret. If an upgrade
+// drops this version, update it here and re-render affected services.
 const ESOAPIVersion = "external-secrets.io/v1beta1"
 
-// externalSecret uses one role and ServiceAccount for the service. Each key
-// can select a different Vault path through remoteRef.key.
 func externalSecret(c *config.Config) string {
 	var b strings.Builder
 	sa, store, secret := c.ServiceAccountName(), c.SecretStoreName(), c.SecretName()
@@ -685,19 +634,16 @@ spec:
 	return strings.ReplaceAll(b.String(), "ESO_API_VERSION", ESOAPIVersion)
 }
 
-// ingressGroup collects hosts that can share an Ingress. The controller class
-// applies to the whole resource, as do the redirect and rate-limit
-// annotations. Mixing HTTP and HTTPS hosts could disable redirects on a TLS
-// host.
+// Controller, redirect and rate limit apply to a whole Ingress. Mixing HTTP
+// and HTTPS hosts can disable TLS redirects.
 type ingressGroup struct {
 	class string
 	tls   bool
 	rps   int
 }
 
-// name distinguishes Ingresses by controller and TLS settings. Include the
-// rate only for a limited group that would share another group's name. This
-// keeps a single Ingress and its TLS Secret stable when a host gains a limit.
+// Include the rate only to disambiguate groups. Adding a limit to a lone
+// Ingress must preserve its name and TLS Secret.
 func (g ingressGroup) name(svc string, ambiguous bool) string {
 	n := svc
 	if g.class == "public" {
@@ -713,8 +659,6 @@ func (g ingressGroup) name(svc string, ambiguous bool) string {
 }
 
 func ingress(c *config.Config) string {
-	// Route each host by its effective public setting so exposing one
-	// hostname can leave the others on the LAN.
 	var order []ingressGroup
 	seen := map[ingressGroup]bool{}
 	hosts := map[ingressGroup][]config.IngressHost{}
@@ -730,7 +674,6 @@ func ingress(c *config.Config) string {
 		}
 		hosts[g] = append(hosts[g], h)
 	}
-	// Sort the groups for repeatable output.
 	sort.Slice(order, func(i, j int) bool {
 		a, b := order[i], order[j]
 		if a.class != b.class {
@@ -751,8 +694,6 @@ func ingress(c *config.Config) string {
 		if b.Len() > 0 {
 			b.WriteString("---\n")
 		}
-		// Groups with the same class and TLS setting differ by rate
-		// limit.
 		ambiguous := false
 		for _, other := range order {
 			if other != g && other.class == g.class && other.tls == g.tls {
@@ -764,7 +705,6 @@ func ingress(c *config.Config) string {
 	return b.String()
 }
 
-// ingressDoc renders one group of hosts and its shared annotations.
 func ingressDoc(c *config.Config, class, name string, hosts []config.IngressHost, tls bool, rps int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `apiVersion: networking.k8s.io/v1
@@ -777,13 +717,9 @@ metadata:
 	if tls {
 		b.WriteString("    cert-manager.io/cluster-issuer: letsencrypt-prod\n")
 	} else {
-		// HTTP hosts have no matching certificate. Skip the issuer and
-		// disable HTTPS redirects for this group.
 		b.WriteString("    nginx.ingress.kubernetes.io/ssl-redirect: \"false\"\n")
 	}
 	if prefix := c.Ingress.Path; prefix != "" && prefix != "/" {
-		// Forward the second capture group so a request to
-		// /api/pokemon reaches a service mounted at /api as /pokemon.
 		b.WriteString(`    nginx.ingress.kubernetes.io/use-regex: "true"
     nginx.ingress.kubernetes.io/rewrite-target: /$2
 `)
@@ -802,15 +738,13 @@ metadata:
 		for i, h := range hosts {
 			names[i] = h.Name
 		}
-		// Name the Secret after its Ingress. Sharing a Secret across
-		// different host sets can make cert-manager replace one
-		// certificate with another on each reconciliation.
+		// Sharing a Secret across host sets can make cert-manager overwrite
+		// one certificate with the other.
 		fmt.Fprintf(&b, "  tls:\n    - hosts: [%s]\n      secretName: %s-tls\n",
 			strings.Join(names, ", "), name)
 	}
 	b.WriteString("  rules:\n")
-	// Match /api and /api/... without matching /apifoo. The second group
-	// supplies the path for rewrite-target.
+	// Match /api and /api/... but exclude /apifoo. Forward the second group.
 	rulePath, pathType := "/", "Prefix"
 	if prefix := c.Ingress.Path; prefix != "" && prefix != "/" {
 		rulePath, pathType = prefix+"(/|$)(.*)", "ImplementationSpecific"
@@ -835,22 +769,17 @@ metadata:
 	return b.String()
 }
 
-// Source supplies repository details for Argo CD and any extra manifests the
-// caller read from the service directory.
+// Source supplies the repository and local files for [All].
 type Source struct {
 	RepoURL string // https://github.com/<owner>/<repo>
 	Path    string // deploy directory, relative to the repo root
 
-	// Manifests maps each base filename in config.Manifests to its
-	// contents.
+	// Manifests maps each configured filename to its contents.
 	Manifests map[string]string
 
-	// WakingPage holds the HTML read from the configured file.
 	WakingPage string
 }
 
-// appPath appends the service name to deployDir. An empty deployDir yields an
-// empty path.
 func appPath(deployDir, name string) string {
 	if deployDir == "" {
 		return ""
@@ -862,33 +791,29 @@ func appPath(deployDir, name string) string {
 // pattern.
 const AppEntryFile = "argocd.json"
 
-// AppParams defines the parameters for one service in the homelab
-// ApplicationSet. Keep the JSON keys in sync with its template.
+// AppParams must match the JSON keys in the homelab ApplicationSet template.
 type AppParams struct {
 	Name      string `json:"name"`
 	Team      string `json:"team"`
 	Namespace string `json:"namespace"`
 	Image     string `json:"image"` // repository without the :latest tag that the template adds
 
-	// RepoURL points to the service repository. A scaffold without a Git
-	// origin can omit it.
+	// RepoURL may be empty in a scaffold without a Git origin.
 	RepoURL string `json:"repoURL,omitempty"`
-	// ManifestPath locates the service's Kustomization in RepoURL. The
-	// file generator reserves path for the directory containing
-	// argocd.json in the GitOps repository.
+	// ManifestPath points to the Kustomization in RepoURL. The file generator
+	// reserves path for the GitOps directory containing argocd.json.
 	ManifestPath string `json:"manifestPath,omitempty"`
 }
 
-// AppEntry encodes a service's ApplicationSet parameters as argocd.json. The
-// shared template supplies the sync policy and image updater annotations.
+// AppEntry encodes ApplicationSet parameters as argocd.json. The shared
+// template adds sync policy and image updater annotations.
 func AppEntry(c *config.Config, src Source) (string, error) {
 	b, err := json.MarshalIndent(AppParams{
-		Name:      c.Name,
-		Team:      c.Team,
-		Namespace: c.Namespace,
-		Image:     c.Image.Repository,
-		RepoURL:   src.RepoURL,
-		// Argo CD needs the directory containing kustomization.yaml.
+		Name:         c.Name,
+		Team:         c.Team,
+		Namespace:    c.Namespace,
+		Image:        c.Image.Repository,
+		RepoURL:      src.RepoURL,
 		ManifestPath: appPath(src.Path, c.Name),
 	}, "", "  ")
 	if err != nil {

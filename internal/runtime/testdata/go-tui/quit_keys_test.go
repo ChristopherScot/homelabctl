@@ -1,8 +1,5 @@
 package main
 
-// TestScaffoldedTUIQuitsOnlyOnItsOwnKeys runs these tests inside a generated
-// go-tui project.
-
 import (
 	"testing"
 
@@ -22,9 +19,8 @@ func press(m model, k tea.KeyPressMsg) (model, tea.Cmd) {
 	return got.(model), cmd
 }
 
-// quits looks for tea.QuitMsg in a command or nested batch. It runs commands
-// in sequence, so use commands that return at once. tea.Sequence hides its
-// messages behind an unexported type.
+// quits runs commands in sequence, so pass commands that return immediately.
+// It can inspect batches but tea.Sequence hides its messages.
 func quits(cmd tea.Cmd) bool {
 	if cmd == nil {
 		return false
@@ -50,7 +46,6 @@ func TestQuitKeys(t *testing.T) {
 	}{
 		{"q", tea.KeyPressMsg{Code: 'q', Text: "q"}, true},
 		{"ctrl+c", ctrlC, true},
-		// Update forwards v and Esc to the list.
 		{"v", tea.KeyPressMsg{Code: 'v', Text: "v"}, false},
 		{"esc", tea.KeyPressMsg{Code: tea.KeyEscape}, false},
 	} {

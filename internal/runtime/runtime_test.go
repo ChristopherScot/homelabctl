@@ -13,8 +13,6 @@ import (
 	"testing"
 )
 
-// isSource recognises the Go, JavaScript and TypeScript files these checks
-// inspect.
 func isSource(path string) bool {
 	for _, ext := range []string{".go", ".js", ".ts"} {
 		if strings.HasSuffix(path, ext) {
@@ -29,8 +27,6 @@ func testParams() Params {
 		Image: "ghcr.io/o/svc", Spec: true}
 }
 
-// Render each built-in runtime here so a template error fails the test before
-// anyone runs init.
 func TestEveryRuntimeRendersCleanly(t *testing.T) {
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -54,7 +50,6 @@ func TestEveryRuntimeRendersCleanly(t *testing.T) {
 			if strings.TrimSpace(a.Workflow) == "" {
 				t.Error("Workflow is empty")
 			}
-			// Go templates must preserve GitHub Actions expressions.
 			if !strings.Contains(a.Workflow, "${{") {
 				t.Error("workflow has no ${{ }} expressions; templating likely ate them")
 			}
@@ -73,7 +68,6 @@ func TestEveryRuntimeRendersCleanly(t *testing.T) {
 	}
 }
 
-// The default pod security context runs the container as UID 65532.
 func TestHardenedRuntimesRunAsNonroot(t *testing.T) {
 	for _, name := range Names() {
 		r, _ := Get(name)
@@ -87,8 +81,6 @@ func TestHardenedRuntimesRunAsNonroot(t *testing.T) {
 	}
 }
 
-// Use SelfUpdates to select these projects. Android also ships release assets,
-// but it installs APKs through the OS.
 func TestCLIRuntimesShipSelfUpdate(t *testing.T) {
 	p := Params{Name: "mytool", Module: "github.com/o/mytool", Owner: "o", Port: 3000, Spec: true}
 	for _, name := range Names() {
@@ -105,8 +97,6 @@ func TestCLIRuntimesShipSelfUpdate(t *testing.T) {
 				if !strings.Contains(f.Body, `repoOwner = "o"`) {
 					t.Errorf("%s: update.go did not substitute Owner", name)
 				}
-				// In this fixture the repository and project have the same
-				// name.
 				if !strings.Contains(f.Body, `repoName = "mytool"`) {
 					t.Errorf("%s: update.go did not substitute the repo name", name)
 				}
@@ -120,8 +110,6 @@ func TestCLIRuntimesShipSelfUpdate(t *testing.T) {
 		if !hasVersion {
 			t.Errorf("CLI runtime %q ships no VERSION file", name)
 		}
-		// The updater looks up archives by project, OS and
-		// architecture.
 		if !strings.Contains(a.Workflow, "mytool_${GOOS}_${GOARCH}.tar.gz") {
 			t.Errorf("CLI runtime %q: release asset name does not match what update expects", name)
 		}
@@ -145,8 +133,7 @@ func TestMonorepoWorkflowIsPathFiltered(t *testing.T) {
 	}
 }
 
-// A monorepo CLI uses its own module and VERSION file. Looking for VERSION at
-// the repository root once prevented releases.
+// Reading VERSION at the repo root once blocked monorepo CLI releases.
 func TestMonorepoCLIWorkflowIsScopedToItsDirectory(t *testing.T) {
 	r, _ := Get("go-cli")
 	p := testParams()
@@ -157,7 +144,7 @@ func TestMonorepoCLIWorkflowIsScopedToItsDirectory(t *testing.T) {
 		"services/svc/**",
 		"working-directory: services/svc",
 		"head -n1 services/svc/VERSION",
-		`tag="svc/$version"`, // scope the release tag to this service
+		`tag="svc/$version"`,
 		"go-version-file: services/svc/go.mod",
 		"services/svc/checksums.txt",
 	} {
@@ -169,7 +156,7 @@ func TestMonorepoCLIWorkflowIsScopedToItsDirectory(t *testing.T) {
 
 func TestSingleRepoCLIWorkflowStaysAtTheRoot(t *testing.T) {
 	r, _ := Get("go-cli")
-	a := r.Artifacts(testParams()) // no PathFilter
+	a := r.Artifacts(testParams())
 
 	if !strings.Contains(a.Workflow, "head -n1 VERSION") {
 		t.Error("single-repo CLI should read a bare VERSION")
@@ -177,7 +164,6 @@ func TestSingleRepoCLIWorkflowStaysAtTheRoot(t *testing.T) {
 	if !strings.Contains(a.Workflow, `tag="$version"`) {
 		t.Error("single-repo CLI tag should not be namespaced")
 	}
-	// Ignore comments about the monorepo layout.
 	var live []string
 	for _, l := range strings.Split(a.Workflow, "\n") {
 		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
@@ -202,7 +188,6 @@ func TestGetUnknownRuntimeListsAvailable(t *testing.T) {
 	}
 }
 
-// Iterating over the template map used to change the file order between runs.
 func TestArtifactsAreDeterministic(t *testing.T) {
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -229,8 +214,6 @@ func TestArtifactsAreDeterministic(t *testing.T) {
 	}
 }
 
-// Look for dependency manifests in the output. A runtime's name need not start
-// with go- or node-.
 func TestRuntimesDeclareDependencyResolution(t *testing.T) {
 	manifests := map[string]string{
 		"go.mod":       "go",
@@ -249,8 +232,6 @@ func TestRuntimesDeclareDependencyResolution(t *testing.T) {
 			if !needsLock {
 				continue
 			}
-			// The Go service's TypeScript client has its own dependency
-			// step under clients/ts/.
 			if f.Path == "package.json" && name == "go-service" {
 				continue
 			}
@@ -260,8 +241,6 @@ func TestRuntimesDeclareDependencyResolution(t *testing.T) {
 					name, f.Path)
 				continue
 			}
-			// A Go service can run both go and npm during dependency
-			// resolution.
 			var found bool
 			for _, argv := range cmds {
 				if len(argv) > 0 && argv[0] == tool {
@@ -275,8 +254,7 @@ func TestRuntimesDeclareDependencyResolution(t *testing.T) {
 	}
 }
 
-// A log line copied out of Loki loses its pod labels. The templates include
-// service and team in the logger configuration.
+// Logs copied out of Loki lose their pod labels.
 func TestDeployableRuntimesStampLogContext(t *testing.T) {
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -292,7 +270,6 @@ func TestDeployableRuntimesStampLogContext(t *testing.T) {
 			continue
 		}
 
-		// Logging setup can move between files.
 		var entry string
 		for _, f := range a.Files {
 			if isSource(f.Path) {
@@ -311,14 +288,11 @@ func TestDeployableRuntimesStampLogContext(t *testing.T) {
 	}
 }
 
-// Truncating duration_ms to whole milliseconds made sub-millisecond requests
-// look instantaneous. Check for the two calls that lost precision in the Go
-// and Node templates.
+// Rounding duration_ms hid requests under one millisecond.
 func TestDeployableRuntimesLogFractionalDuration(t *testing.T) {
-	// Ignore comments that mention the old calls.
 	truncating := []string{
-		".Milliseconds()",          // returns whole milliseconds
-		"Math.round(reply.elapsed", // rounds to the nearest millisecond
+		".Milliseconds()",
+		"Math.round(reply.elapsed",
 	}
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -353,8 +327,6 @@ func TestDeployableRuntimesLogFractionalDuration(t *testing.T) {
 	}
 }
 
-// Check the generated source for request logging, metrics and health
-// endpoints.
 func TestDeployableRuntimesSetServiceDefaults(t *testing.T) {
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -383,8 +355,7 @@ func TestDeployableRuntimesSetServiceDefaults(t *testing.T) {
 			}
 		}
 
-		// Use the matched route for labels and logs. Raw paths can
-		// expose tokens and create a label for each distinct ID.
+		// Raw paths can leak tokens and create one metric label per ID.
 		if !strings.Contains(entry, "route") {
 			t.Errorf("%s: does not log a route", name)
 		}
@@ -395,7 +366,6 @@ func TestDeployableRuntimesSetServiceDefaults(t *testing.T) {
 	}
 }
 
-// Server timeouts limit how long a slow client can hold a connection open.
 func TestGoServiceSetsServerTimeouts(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -414,7 +384,6 @@ func TestGoServiceSetsServerTimeouts(t *testing.T) {
 	}
 }
 
-// Update the expected versions here when changing the scaffold's pins.
 func TestTemplatesPinSupportedVersions(t *testing.T) {
 	wants := map[string][]string{
 		"go-service":   {"go 1.27", "client_golang v1.24"},
@@ -429,8 +398,6 @@ func TestTemplatesPinSupportedVersions(t *testing.T) {
 		}
 		a := r.Artifacts(Params{Name: "svc", Team: "t", Module: "example.com/svc", Port: 3000, Spec: true})
 
-		// The runtime version can appear in source files, a Dockerfile
-		// or CI.
 		var all strings.Builder
 		for _, f := range a.Files {
 			all.WriteString(f.Body)
@@ -446,7 +413,6 @@ func TestTemplatesPinSupportedVersions(t *testing.T) {
 	}
 }
 
-// CI reads the Go version from go.mod in both the service and CLI workflows.
 func TestGoRuntimesAgreeOnToolchain(t *testing.T) {
 	var seen string
 	for _, name := range []string{"go-service", "go-cli"} {
@@ -475,8 +441,7 @@ func TestGoRuntimesAgreeOnToolchain(t *testing.T) {
 	}
 }
 
-// A test command can succeed without finding tests. The Node scaffold once
-// included a test script without a test file.
+// The Node test command once passed with no test files.
 func TestRuntimesShipATestFile(t *testing.T) {
 	suffixes := []string{"_test.go", ".test.js", ".test.ts", ".spec.js"}
 
@@ -503,8 +468,6 @@ func TestRuntimesShipATestFile(t *testing.T) {
 	}
 }
 
-// A Go service generates its API from openapi.yml and checks for stale output
-// in CI.
 func TestGoServiceIsSpecFirst(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -524,13 +487,10 @@ func TestGoServiceIsSpecFirst(t *testing.T) {
 	if !ok {
 		t.Fatal("no generate_clients.go: nothing regenerates the API")
 	}
-	// Match the full directive so a mention of the generator in a comment
-	// cannot satisfy this check.
 	if !strings.Contains(gen, "//go:generate "+testParams().OapiGenCommand()+" generate self") {
 		t.Errorf("generate_clients.go does not invoke the generator:\n%s", gen)
 	}
 
-	// Init generates api/ before resolving imports with Lock.
 	if len(r.Generate(testParams())) == 0 {
 		t.Error("go-service generates nothing, so the spec derives no code")
 	}
@@ -538,8 +498,6 @@ func TestGoServiceIsSpecFirst(t *testing.T) {
 		t.Error("go-service locks nothing, so a scaffold has no go.sum")
 	}
 
-	// Regen runs Generate and Lock. Keep dependency upgrades in init's
-	// separate Upgrade step.
 	for phase, cmds := range map[string][][]string{
 		"Generate": r.Generate(testParams()),
 		"Lock":     r.Lock(Params{Spec: true}),
@@ -559,8 +517,6 @@ func TestGoServiceIsSpecFirst(t *testing.T) {
 	}
 }
 
-// The wrapper adds retry policies, a circuit breaker and client identification
-// to the ogen transport.
 func TestGoServiceClientHasResilienceDefaults(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -583,19 +539,18 @@ func TestGoServiceClientHasResilienceDefaults(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"Client-Version",   // spec version
-		"SingleRetry",      // default retry policy
-		"ExponentialRetry", // optional backoff with jitter
+		"Client-Version",
+		"SingleRetry",
+		"ExponentialRetry",
 		"NoRetry",
 		"ErrCircuitOpen",
-		"ht.Client = (*HTTPClient)", // ogen interface assertion
+		"ht.Client = (*HTTPClient)",
 	} {
 		if !strings.Contains(client, want) {
 			t.Errorf("client.go has no %s", want)
 		}
 	}
 
-	// The paging wrapper exposes a Go iterator for cursor-based APIs.
 	var paging string
 	for _, f := range a.Files {
 		if f.Path == "api/paging.go" {
@@ -611,8 +566,6 @@ func TestGoServiceClientHasResilienceDefaults(t *testing.T) {
 	}
 }
 
-// Consumers import the api package without the service executable. Keep the
-// transport and paging helpers there.
 func TestGoServiceClientIsImportable(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -650,7 +603,6 @@ func TestGoServiceClientIsImportable(t *testing.T) {
 	}
 }
 
-// The Go scaffold also supplies a TypeScript client for Node consumers.
 func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -667,8 +619,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 		files[f.Path] = f.Body
 	}
 
-	// Keep package.json with the client. A monorepo can publish several
-	// clients from different service directories.
 	pkg, ok := files["clients/ts/package.json"]
 	if !ok {
 		t.Fatal("no clients/ts/package.json; there is nothing to publish")
@@ -676,7 +626,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 	if !strings.Contains(pkg, `"version": "`+InitialSpecVersion+`"`) {
 		t.Error("package.json version does not track the spec version")
 	}
-	// Scoped packages need public access for this publish workflow.
 	if !strings.Contains(pkg, `"access": "public"`) {
 		t.Error("package.json does not request public access; a scoped publish would be private")
 	}
@@ -688,7 +637,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 	if !ok {
 		t.Fatal("no clients/ts/resilience.ts")
 	}
-	// Read the installed package version for Client-Version.
 	if !strings.Contains(js, "pkg.version") {
 		t.Error("the TypeScript client hardcodes its version instead of reading package.json")
 	}
@@ -698,14 +646,10 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 		t.Error("the client's package.json import does not point beside it")
 	}
 
-	// The error interceptor throws on transport failures so callers can
-	// distinguish them from HTTP error responses.
 	if !strings.Contains(js, "interceptors.error.use") {
 		t.Error("a transport failure is not re-thrown; it reaches callers looking like an answer")
 	}
 
-	// Check the exports consumers import. A name such as Breaker can also
-	// occur in a comment or type annotation.
 	for _, want := range []string{
 		"export const ClientVersionHeader", "export const ClientNameHeader",
 		"export const singleRetry", "export const exponentialRetry",
@@ -717,8 +661,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 		}
 	}
 
-	// The package ships compiled JavaScript and declarations in dist/. The
-	// prepack script builds both.
 	pkg, hasPkg := files["clients/ts/package.json"]
 	if !hasPkg {
 		t.Fatal("no clients/ts/package.json")
@@ -732,7 +674,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 		t.Error("no clients/ts/tsconfig.json; the package cannot be built")
 	}
 
-	// Expose the operations and transport from one entry point.
 	index, ok := files["clients/ts/index.ts"]
 	if !ok {
 		t.Fatal("no clients/ts/index.ts")
@@ -743,8 +684,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 		}
 	}
 
-	// Keep wrappers outside the directory that hey-api clears on
-	// generation.
 	cfg, ok := files["clients/ts/openapi-ts.config.ts"]
 	if !ok {
 		t.Fatal("no clients/ts/openapi-ts.config.ts")
@@ -753,7 +692,6 @@ func TestGoServiceShipsATypeScriptClient(t *testing.T) {
 		t.Error("the generator writes beside the hand-written client files; it clears that directory on every run")
 	}
 
-	// CI runs regen for both clients.
 	if !strings.Contains(a.Workflow, "homelabctl regen") {
 		t.Error("CI does not regenerate from the spec before diffing")
 	}
@@ -789,8 +727,6 @@ func TestGoServiceShipsAReadme(t *testing.T) {
 		}
 	}
 
-	// Check these README references against the runtime files. Init writes
-	// config.yaml and deploy/ separately.
 	for _, path := range []string{"openapi.yml", "main.go", "api/client.go", "api/paging.go"} {
 		if !strings.Contains(readme, path) {
 			continue
@@ -805,8 +741,7 @@ func TestGoServiceShipsAReadme(t *testing.T) {
 	}
 }
 
-// Invoke oapi-gen to pick up its ogen settings, including the OpenTelemetry
-// configuration. Running ogen directly would bypass them.
+// Calling ogen directly skips oapi-gen's OpenTelemetry settings.
 func TestGoServiceGeneratesThroughOapiGen(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -830,8 +765,6 @@ func TestGoServiceGeneratesThroughOapiGen(t *testing.T) {
 	if !strings.Contains(gen, "oapi-gen@"+OapiGenVersion+" generate self") {
 		t.Errorf("generate_clients.go does not generate through oapi-gen %s", OapiGenVersion)
 	}
-	// Check go run independently of OapiGenCommand. A new checkout need
-	// not have oapi-gen on PATH.
 	if !strings.Contains(gen, "//go:generate go run github.com/") {
 		t.Error("generate_clients.go does not run the generator with `go run`, so a checkout needs it installed")
 	}
@@ -840,8 +773,6 @@ func TestGoServiceGeneratesThroughOapiGen(t *testing.T) {
 	}
 }
 
-// Here the module name carries a go- prefix that also appears on the built
-// binary.
 func TestGitignoreCoversTheBuiltBinary(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -878,8 +809,7 @@ func TestBinaryNameComesFromTheModulePath(t *testing.T) {
 	}
 }
 
-// Artifacts renders the workflow separately from the project files. It once
-// missed the alternate template and ran regen without a spec.
+// Rendering the workflow separately once left regen enabled without a spec.
 func TestSpeclessServiceGetsSpeclessCI(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -888,7 +818,6 @@ func TestSpeclessServiceGetsSpeclessCI(t *testing.T) {
 	p := testParams()
 	p.Spec = false
 
-	// Skip comment lines that explain the missing spec.
 	var steps []string
 	for _, line := range strings.Split(r.Artifacts(p).Workflow, "\n") {
 		if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "#") {
@@ -921,8 +850,7 @@ func TestSpecFirstServiceKeepsTheStalenessCheck(t *testing.T) {
 	}
 }
 
-// The Node workflow once requested a GitHub Actions cache without setting up
-// Buildx. Check both spec variants of each runtime that exports to this cache.
+// The Node workflow once requested a GitHub Actions cache without Buildx.
 func TestWorkflowsSetUpBuildxForTheirCache(t *testing.T) {
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -938,7 +866,7 @@ func TestWorkflowsSetUpBuildxForTheirCache(t *testing.T) {
 				p.Spec = tc.spec
 				wf := r.Artifacts(p).Workflow
 				if !strings.Contains(wf, "cache-to: type=gha") {
-					return // this workflow has no GitHub Actions cache export
+					return
 				}
 				if !strings.Contains(wf, "docker/setup-buildx-action") {
 					t.Errorf("uses a gha cache without setting up buildx; the build fails on the docker driver:\n%s", wf)
@@ -948,8 +876,6 @@ func TestWorkflowsSetUpBuildxForTheirCache(t *testing.T) {
 	}
 }
 
-// A caller once passed false to mean that spec generation was enabled. Check
-// both settings to guard against another inversion.
 func TestGenerateFollowsTheConfigsSpecSetting(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -968,7 +894,6 @@ func TestGenerateFollowsTheConfigsSpecSetting(t *testing.T) {
 	}
 }
 
-// A project without a spec has no generated clients for main.go to describe.
 func TestMainDocumentsWhatItOwns(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -998,8 +923,6 @@ func TestMainDocumentsWhatItOwns(t *testing.T) {
 	}
 }
 
-// The CLI author can edit the scaffold. The updater and release workflow must
-// still agree on the archive name.
 func TestCLIMainDocumentsItsCouplings(t *testing.T) {
 	r, err := Get("go-cli")
 	if err != nil {
@@ -1025,7 +948,6 @@ func TestCLIMainDocumentsItsCouplings(t *testing.T) {
 		t.Error("go-cli main.go names deploy/, which a CLI does not have")
 	}
 
-	// Check the archive name in both the downloader and release workflow.
 	asset := testParams().Name + "_%s_%s.tar.gz"
 	if !strings.Contains(updateGo, asset) {
 		t.Errorf("update.go does not download %q", asset)
@@ -1035,8 +957,6 @@ func TestCLIMainDocumentsItsCouplings(t *testing.T) {
 	}
 }
 
-// A typo in a separate list of spec templates once gave a file an empty
-// destination.
 func TestEverySpecOnlyTemplateHasADestination(t *testing.T) {
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -1045,7 +965,7 @@ func TestEverySpecOnlyTemplateHasADestination(t *testing.T) {
 		}
 		e, ok := r.(embedded)
 		if !ok {
-			continue // no template map
+			continue
 		}
 		for src, tm := range e.files {
 			if tm.specOnly && tm.dst == "" {
@@ -1055,8 +975,6 @@ func TestEverySpecOnlyTemplateHasADestination(t *testing.T) {
 	}
 }
 
-// A missing required template panics during rendering. The workflow has a
-// separate field in Artifacts and no entry in Files.
 func TestEveryDeclaredTemplateResolves(t *testing.T) {
 	for _, name := range Names() {
 		r, err := Get(name)
@@ -1074,8 +992,6 @@ func TestEveryDeclaredTemplateResolves(t *testing.T) {
 	}
 }
 
-// A valid manifest can still be stale. Go and Node service workflows
-// render the config and compare tracked files under deploy/ with Git.
 func TestWorkflowsCheckManifestsAgainstConfig(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1104,15 +1020,13 @@ func TestWorkflowsCheckManifestsAgainstConfig(t *testing.T) {
 	}
 }
 
-// Action inputs such as go-version-file and cache-dependency-path use paths
-// relative to the repository root, even if shell steps run in a service
-// directory.
+// Action inputs resolve from the repository root even when shell steps run
+// inside a service.
 func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 	for _, tc := range []struct {
 		runtime string
 		inputs  []string
 	}{
-		// The tag job also reads the spec from the repository root.
 		{"go-service", []string{
 			"go-version-file: services/svc/go.mod",
 			"cache-dependency-path: services/svc/go.sum",
@@ -1137,8 +1051,7 @@ func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 	}
 }
 
-// The explicit prerelease version must win over the merged default. Stub Git
-// to stop at tag creation before the push.
+// Stop at tag creation so the test cannot push.
 func TestGoServiceTagsTheSpecVersion(t *testing.T) {
 	if err := exec.Command("yq", "--yaml-fix-merge-anchor-to-spec", "-n", "true").Run(); err != nil {
 		t.Skipf("need yq with YAML merge support: %v", err)
@@ -1172,7 +1085,6 @@ paths: {}
 	}
 }
 
-// The npm publish job needs id-token permission to request an OIDC token.
 func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -1182,8 +1094,6 @@ func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
 	p.Spec = true
 	a := r.Artifacts(p)
 
-	// Trusted publishing identifies the workflow by filename. Use the
-	// shared publish.yaml.
 	wf := a.PublishWorkflow
 	if wf == "" {
 		t.Fatal("no publish workflow")
@@ -1195,7 +1105,6 @@ func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
 		}
 	}
 
-	// The per-service workflow has a different filename.
 	if strings.Contains(a.Workflow, "npm publish") {
 		t.Error("the service workflow still publishes; that is publish.yaml's job")
 	}
@@ -1206,9 +1115,8 @@ func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
 	}
 }
 
-// Regen may replace generate_clients.go, but it must preserve the author's
-// directives in generate.go and endpoints in openapi.yml. Rewriting the spec
-// from its template once erased a service's API.
+// Rewriting openapi.yml once erased a service's endpoints. Only
+// generate_clients.go belongs to regen.
 func TestRegenRewritesOnlyGeneratedFiles(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -1231,9 +1139,8 @@ func TestRegenRewritesOnlyGeneratedFiles(t *testing.T) {
 		}
 	}
 
-	// oapi-gen reads pagination and security settings from the spec.
-	// Comparing the resulting clients with starter templates gave false
-	// stale-file errors on paginated APIs (issue #66).
+	// Comparing generated clients with starter templates falsely flagged
+	// paginated APIs as stale (#66).
 	for _, generated := range []string{"api/client.go", "clients/ts/index.ts", "clients/ts/resilience.ts"} {
 		if set[generated] {
 			t.Errorf("regen renders %s, which the generator owns and derives from the spec", generated)
@@ -1241,9 +1148,6 @@ func TestRegenRewritesOnlyGeneratedFiles(t *testing.T) {
 	}
 }
 
-// The output flag, rendered client sources and package files must agree on one
-// directory. The config in that directory must still resolve the service's
-// spec.
 func TestEverythingAgreesOnTheClientDirectory(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -1254,7 +1158,6 @@ func TestEverythingAgreesOnTheClientDirectory(t *testing.T) {
 		files[f.Path] = f.Body
 	}
 
-	// List the expected files so the test also catches a missing source.
 	for _, name := range []string{
 		"index.ts", "paging.ts", "resilience.ts",
 		"package.json", "openapi-ts.config.ts", "tsconfig.json",
@@ -1288,8 +1191,7 @@ func TestEverythingAgreesOnTheClientDirectory(t *testing.T) {
 	if !ok {
 		t.Fatalf("no %s/openapi-ts.config.ts, so the generator has nothing to read", TSClientDir)
 	}
-	// Resolve the rendered path from the package directory. Counting ../
-	// segments here would repeat the production logic.
+	// Counting ../ segments would repeat the implementation.
 	spec := specPathFrom(t, cfg)
 	if got := resolveFrom(TSClientDir, spec); got != "openapi.yml" {
 		t.Errorf("the config's spec path %q resolves to %q from %s, want the service's openapi.yml",
@@ -1297,13 +1199,11 @@ func TestEverythingAgreesOnTheClientDirectory(t *testing.T) {
 	}
 }
 
-// Accept either quote style in the generated TypeScript config.
 var (
 	specDoubleQuoted = regexp.MustCompile(`input:\s*"([^"]*)"`)
 	specSingleQuoted = regexp.MustCompile(`input:\s*'([^']*)'`)
 )
 
-// specPathFrom extracts the input path from openapi-ts.config.ts.
 func specPathFrom(t *testing.T, cfg string) string {
 	t.Helper()
 	for _, re := range []*regexp.Regexp{specDoubleQuoted, specSingleQuoted} {
@@ -1315,8 +1215,6 @@ func specPathFrom(t *testing.T, cfg string) string {
 	return ""
 }
 
-// resolveFrom resolves a slash-separated path inside the scaffold without
-// depending on host filesystem conventions.
 func resolveFrom(dir, rel string) string {
 	segs := strings.Split(dir, "/")
 	for _, part := range strings.Split(rel, "/") {
@@ -1334,8 +1232,6 @@ func resolveFrom(dir, rel string) string {
 	return strings.Join(segs, "/")
 }
 
-// A moving generator version can change output in CI without any change to the
-// spec.
 func TestTheScaffoldedGeneratorIsPinned(t *testing.T) {
 	// A shortened version like v0.1 can resolve to a newer patch release.
 	if !versionRE.MatchString(OapiGenVersion) {
@@ -1343,8 +1239,6 @@ func TestTheScaffoldedGeneratorIsPinned(t *testing.T) {
 	}
 }
 
-// Ask the pinned generator for the flags in the scaffold's directive. An older
-// release can have a valid tag but lack the generate self command.
 func TestThePinnedGeneratorAcceptsTheDirective(t *testing.T) {
 	if testing.Short() {
 		t.Skip("downloads the pinned generator")
@@ -1354,8 +1248,7 @@ func TestThePinnedGeneratorAcceptsTheDirective(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", strings.Join(argv, " "), err, out)
 	}
-	// Cobra can print the parent command's help and exit successfully. The
-	// flags distinguish generate self from generate.
+	// Cobra can print the parent command's help and exit successfully.
 	for _, flag := range []string{"--ts-out", "--npm-package"} {
 		if !strings.Contains(string(out), flag) {
 			t.Errorf("oapi-gen %s has no %s: the scaffolded directive would fail",
@@ -1364,9 +1257,6 @@ func TestThePinnedGeneratorAcceptsTheDirective(t *testing.T) {
 	}
 }
 
-// A Node service can import a sibling client through a file: dependency.
-// Docker needs the repository root in its build context to include that
-// client.
 func TestNodeServiceBuildsFromTheRepoRoot(t *testing.T) {
 	r, err := Get("node-service")
 	if err != nil {
@@ -1380,7 +1270,6 @@ func TestNodeServiceBuildsFromTheRepoRoot(t *testing.T) {
 		p.PathFilter = tc.pathFilter
 		a := r.Artifacts(p)
 
-		// In a monorepo the Dockerfile sits below the context root.
 		if !strings.Contains(a.Workflow, "context: .") {
 			t.Errorf("PathFilter %q: build context is not the repo root", tc.pathFilter)
 		}
@@ -1388,9 +1277,7 @@ func TestNodeServiceBuildsFromTheRepoRoot(t *testing.T) {
 			t.Errorf("PathFilter %q: workflow missing %q", tc.pathFilter, tc.wantFile)
 		}
 
-		// Use Dockerfile.dockerignore for exclusions beside the
-		// service Dockerfile. Docker looks for a plain .dockerignore
-		// at the context root.
+		// Docker resolves a plain .dockerignore at the context root.
 		var found bool
 		for _, f := range a.Files {
 			if f.Path == "Dockerfile.dockerignore" {
@@ -1429,26 +1316,21 @@ func TestGoTUIIsACLIThatDraws(t *testing.T) {
 	if _, ok := files["model.go"]; !ok {
 		t.Error("no model.go")
 	}
-	// The TUI uses the CLI release and update conventions.
 	for _, want := range []string{"update.go", "completion.go", "VERSION"} {
 		if _, ok := files[want]; !ok {
 			t.Errorf("missing %s", want)
 		}
 	}
 
-	// Bubble Tea v1 and v2 have incompatible APIs.
 	if !strings.Contains(files["go.mod"], "charm.land/bubbletea/v2") {
 		t.Error("go.mod does not require bubbletea v2 at its charm.land path")
 	}
 
-	// The root command should launch the TUI on a bare invocation.
 	if !strings.Contains(files["main.go"], "RunE:") {
 		t.Error("root command has no RunE, so the bare command cannot start the TUI")
 	}
 }
 
-// For a monorepo tool such as pokedex-tui, GitHub stores releases on the
-// parent repository. A lookup using the tool's name would miss them.
 func TestSelfUpdateNamesTheRepoThatHoldsTheReleases(t *testing.T) {
 	for _, tc := range []struct {
 		name, module, want string
@@ -1466,7 +1348,6 @@ func TestSelfUpdateNamesTheRepoThatHoldsTheReleases(t *testing.T) {
 		})
 	}
 
-	// Check the constant in both generated updaters.
 	for _, rt := range []string{"go-cli", "go-tui"} {
 		r, err := Get(rt)
 		if err != nil {
@@ -1487,8 +1368,6 @@ func TestSelfUpdateNamesTheRepoThatHoldsTheReleases(t *testing.T) {
 	}
 }
 
-// All services in a repository share publish.yaml. It finds clients by package
-// path so adding a service needs no workflow edit.
 func TestPublishWorkflowIsIdenticalEverywhere(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -1526,8 +1405,6 @@ func TestOnlySpecFirstServicesShipAPublishWorkflow(t *testing.T) {
 		p := testParams()
 		got := r.Artifacts(p).PublishWorkflow
 
-		// The Go service generates a TypeScript client when the spec
-		// is enabled.
 		want := name == "go-service"
 		if (got != "") != want {
 			t.Errorf("%s: publish workflow present = %v, want %v", name, got != "", want)
@@ -1542,8 +1419,6 @@ func TestOnlySpecFirstServicesShipAPublishWorkflow(t *testing.T) {
 	}
 }
 
-// npm package scopes must be lowercase even if the GitHub owner uses mixed
-// case.
 func TestNPMScopeIsLowercased(t *testing.T) {
 	p := testParams()
 	p.Owner = "ChristopherScot"
@@ -1555,8 +1430,7 @@ func TestNPMScopeIsLowercased(t *testing.T) {
 	}
 }
 
-// The repository URL in package.json must match GitHub's OIDC claim for npm
-// provenance, including the owner's casing.
+// npm provenance requires the same owner casing as GitHub's OIDC claim.
 func TestGeneratedClientCarriesItsRepositoryURL(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -1606,8 +1480,6 @@ func TestGeneratedClientCarriesItsRepositoryURL(t *testing.T) {
 	}
 }
 
-// npm start runs server.ts. The container runs the Vite bundle, and tsc checks
-// the source without emitting files.
 func TestNodeServiceIsTypeScriptWithNoBuildStep(t *testing.T) {
 	r, err := Get("node-service")
 	if err != nil {
@@ -1635,8 +1507,6 @@ func TestNodeServiceIsTypeScriptWithNoBuildStep(t *testing.T) {
 	if !strings.Contains(files["package.json"], `"start": "node server.ts"`) {
 		t.Error("start does not run the TypeScript source")
 	}
-	// The dev script watches the Vite bundle. dev:fast watches the
-	// TypeScript source with Node.
 	for _, want := range []string{`"dev":`, `"dev:fast": "node --watch server.ts"`} {
 		if !strings.Contains(files["package.json"], want) {
 			t.Errorf("package.json missing %s", want)
@@ -1651,8 +1521,6 @@ func TestNodeServiceIsTypeScriptWithNoBuildStep(t *testing.T) {
 		t.Error("dev backgrounds a process without a supervisor to kill it")
 	}
 
-	// The bundled image can include sibling dependencies without shipping
-	// node_modules.
 	if !strings.Contains(a.Dockerfile, `CMD ["server.js"]`) {
 		t.Error("the image does not start the bundle")
 	}
@@ -1669,7 +1537,6 @@ func TestNodeServiceIsTypeScriptWithNoBuildStep(t *testing.T) {
 	if !strings.Contains(files["package.json"], `"typecheck"`) {
 		t.Error("no typecheck script; stripping types is not checking them")
 	}
-	// CI reaches the type check through make test.
 	if !strings.Contains(a.Workflow, "run: make test") {
 		t.Error("CI does not call make test, so it does not typecheck either")
 	}
@@ -1684,9 +1551,8 @@ func TestNodeServiceIsTypeScriptWithNoBuildStep(t *testing.T) {
 	}
 }
 
-// Importing the server in a test should leave the listener closed. The startup
-// guard must recognise both filenames or the container can exit without
-// serving a request.
+// The container runs the bundle. A guard that recognizes only server.ts lets
+// the container exit without listening.
 func TestStartupGuardMatchesBothEntrypoints(t *testing.T) {
 	r, err := Get("node-service")
 	if err != nil {
@@ -1708,8 +1574,8 @@ func TestStartupGuardMatchesBothEntrypoints(t *testing.T) {
 	}
 }
 
-// Use a mixed-case owner and inspect comments too. A client once had the
-// correct lowercase package name but an install example that npm rejected.
+// A mixed-case owner once produced a valid npm package with an invalid
+// install example.
 func TestNPMScopesAreLowercase(t *testing.T) {
 	p := testParams()
 	p.Owner = "ChristopherScot"
@@ -1733,7 +1599,6 @@ func TestNPMScopesAreLowercase(t *testing.T) {
 	}
 }
 
-// scopeMentions collects likely npm scopes from @scope/name references.
 func scopeMentions(line string) []string {
 	var out []string
 	for _, part := range strings.Split(line, "@")[1:] {
@@ -1746,8 +1611,7 @@ func scopeMentions(line string) []string {
 	return out
 }
 
-// The Go and TypeScript clients must agree on the header names the servers
-// read. RFC 6648 deprecated the X- prefix.
+// RFC 6648 deprecated the X- prefix.
 func TestClientHeadersAgreeAcrossTemplates(t *testing.T) {
 	p := testParams()
 	p.Spec = true
@@ -1780,8 +1644,6 @@ func TestClientHeadersAgreeAcrossTemplates(t *testing.T) {
 	}
 }
 
-// Read the image name from config.yaml in CI. A literal in the workflow can
-// leave CI pushing to the old repository after a rename.
 func TestWorkflowAsksForTheImageRatherThanBakingItIn(t *testing.T) {
 	for _, id := range Names() {
 		t.Run(id, func(t *testing.T) {
@@ -1789,8 +1651,6 @@ func TestWorkflowAsksForTheImageRatherThanBakingItIn(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Go services select different workflows with and without a
-			// spec.
 			for _, spec := range []bool{true, false} {
 				a := r.Artifacts(Params{
 					Name:   "svc",
@@ -1846,8 +1706,6 @@ func TestWorkflowInstallsHomelabctlBeforeAskingForTheImage(t *testing.T) {
 	}
 }
 
-// Projects share a set of Make targets so developers can run the same commands
-// across runtimes.
 func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -1872,8 +1730,6 @@ func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 				}
 			}
 
-			// Local recipes in Makefile.local survive init --overwrite
-			// Makefile.
 			if !strings.Contains(body, "-include Makefile.local") {
 				t.Error("does not include Makefile.local, so local additions are lost on regenerate")
 			}
@@ -1881,8 +1737,7 @@ func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 	}
 }
 
-// These tools have no service config. An unused dependency makes a no-op regen
-// recipe fail the test.
+// An unused prerequisite can break a no-op regen target.
 func TestToolRegenTidiesModule(t *testing.T) {
 	for _, name := range []string{"go-cli", "go-tui", "go-mobile"} {
 		t.Run(name, func(t *testing.T) {
@@ -1902,8 +1757,6 @@ func TestToolRegenTidiesModule(t *testing.T) {
 	}
 }
 
-// Use the same section order across scaffolds and leave a TODO for
-// project-specific instructions.
 func TestEveryRuntimeShipsAReadme(t *testing.T) {
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -1942,8 +1795,6 @@ func TestEveryRuntimeShipsAReadme(t *testing.T) {
 	}
 }
 
-// CI and local tests used to diverge. The mobile workflow ran go test without
-// the Makefile's race detector.
 func TestCIRunsMakeTest(t *testing.T) {
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -1965,8 +1816,7 @@ func TestCIRunsMakeTest(t *testing.T) {
 	}
 }
 
-// A go build ./... recipe can succeed without writing an executable. Check
-// that the Go Makefiles specify an output path.
+// go build ./... can succeed without writing an executable.
 func TestMakeBuildProducesABinary(t *testing.T) {
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -1983,11 +1833,9 @@ func TestMakeBuildProducesABinary(t *testing.T) {
 			if mk == "" {
 				t.Fatal("no Makefile")
 			}
-			// Node builds a bundle with npm.
 			if strings.Contains(mk, "npm run build") {
 				return
 			}
-			// The Makefile may mention go build ./... in a comment.
 			if strings.Contains(mk, "\tgo build ./...") {
 				t.Error("`go build ./...` discards the binary; name the package and pass -o")
 			}
@@ -1998,9 +1846,8 @@ func TestMakeBuildProducesABinary(t *testing.T) {
 	}
 }
 
-// The first commit has no HEAD~1. A history-based release check skipped
-// nvdiff's first release, so the workflows now query GitHub for a release by
-// tag.
+// A check against HEAD~1 skipped nvdiff's first release because the first
+// commit has no parent.
 func TestReleaseGateDoesNotDependOnGitHistory(t *testing.T) {
 	for _, name := range []string{"go-cli", "go-tui", "go-mobile"} {
 		r, err := Get(name)
@@ -2029,8 +1876,7 @@ func TestReleaseGateDoesNotDependOnGitHistory(t *testing.T) {
 	}
 }
 
-// A push-only condition can let workflow_dispatch start the workflow but skip
-// its release job.
+// A push-only condition can skip the release job on manual retries.
 func TestReleaseJobAcceptsManualDispatch(t *testing.T) {
 	for _, name := range []string{"go-cli", "go-tui", "go-mobile"} {
 		r, err := Get(name)
@@ -2047,10 +1893,8 @@ func TestReleaseJobAcceptsManualDispatch(t *testing.T) {
 	}
 }
 
-// A missing release and an authentication failure both give gh a nonzero
-// status. The workflow looks for GitHub's Not Found message before publishing.
-// Treating other errors as a missing release risks overwriting existing
-// assets.
+// Both a missing release and an auth failure give gh a nonzero exit status.
+// Publishing on the latter can overwrite assets.
 func TestReleaseGateFailsClosedOnAnErrorItCannotClassify(t *testing.T) {
 	for _, name := range []string{"go-cli", "go-tui", "go-mobile"} {
 		r, err := Get(name)
@@ -2081,15 +1925,13 @@ func TestReleaseGateFailsClosedOnAnErrorItCannotClassify(t *testing.T) {
 	}
 }
 
-// A sibling client needs its own build before the service can use dist/. The
-// install hook for a file: dependency can run before its TypeScript compiler
-// is available.
+// A file: dependency's install hook can run before its TypeScript compiler is
+// available.
 func TestNodeServiceBuildsASiblingClient(t *testing.T) {
 	a := nodeServiceArtifacts(t)
 	if a.Dockerfile == "" {
 		t.Fatal("node-service has no Dockerfile")
 	}
-	// Look for the Docker instruction to avoid matching a path in prose.
 	run := "RUN " + clientBuildCmd
 	if !strings.Contains(a.Dockerfile, run) {
 		t.Errorf("the Dockerfile has no %q line; nothing builds a sibling generated client", run)
@@ -2103,29 +1945,23 @@ func TestNodeServiceBuildsASiblingClient(t *testing.T) {
 	}
 }
 
-// The service type check also needs the generated client's dist/ directory.
 func TestNodeServiceMakefileBuildsASiblingClient(t *testing.T) {
 	makefile := fileBody(t, nodeServiceArtifacts(t), "Makefile")
-	// Accept either a visible command or one prefixed with @.
 	if !strings.Contains(makefile, "\n\t@"+clientBuildCmd+"\n") && !strings.Contains(makefile, "\n\t"+clientBuildCmd+"\n") {
 		t.Errorf("the Makefile has no %q recipe line; nothing builds a sibling generated client", clientBuildCmd)
 	}
 
-	// CI may have populated node_modules before make test. Keep client as
-	// a prerequisite of deps even then.
+	// CI can populate node_modules before make test builds the client.
 	if !strings.Contains(makefile, "deps: client node_modules") {
 		t.Error("client is not a prerequisite of deps; a pre-installed " +
 			"node_modules will skip it, which is what CI does")
 	}
 }
 
-// The Dockerfile and Makefile should invoke one client build script. Separate
-// recipes once diverged on npm ci versus npm install.
 func TestNodeServiceClientBuildRecipeIsWrittenOnce(t *testing.T) {
 	a := nodeServiceArtifacts(t)
 
 	script := fileBody(t, a, clientBuildScript)
-	// The client has a committed lockfile. npm install can rewrite it.
 	commands := stripComments(script)
 	if !strings.Contains(commands, "npm ci") || strings.Contains(commands, "npm install") {
 		t.Errorf("%s installs the client with something other than npm ci", clientBuildScript)
@@ -2133,15 +1969,10 @@ func TestNodeServiceClientBuildRecipeIsWrittenOnce(t *testing.T) {
 	if !strings.Contains(script, "npm run build") {
 		t.Errorf("%s does not build the client", clientBuildScript)
 	}
-	// Stop on a failed client build. Check the setting at the start of a
-	// line so a comment cannot satisfy the test.
 	if !strings.Contains(script, "\nset -e") {
 		t.Errorf("%s does not stop on a failed client build", clientBuildScript)
 	}
 
-	// Include cd in the pattern to distinguish a client build from the
-	// service's own npm ci and npm run build. Match the commands on one
-	// line without assuming how the script discovers client paths.
 	recipe := regexp.MustCompile(`cd [^\n]*npm ci[^\n]*npm run build`)
 	if !recipe.MatchString(commands) {
 		t.Fatalf("%s no longer installs a client and builds it; this test needs a new marker", clientBuildScript)
@@ -2159,8 +1990,6 @@ func TestNodeServiceClientBuildRecipeIsWrittenOnce(t *testing.T) {
 	}
 }
 
-// stripComments removes whole-line # comments so prose cannot satisfy a
-// command check. It leaves trailing comments in place.
 func stripComments(body string) string {
 	var code []string
 	for _, l := range strings.Split(body, "\n") {
@@ -2171,15 +2000,12 @@ func stripComments(body string) string {
 	return strings.Join(code, "\n")
 }
 
-// Init writes files without an execute bit, so both build recipes invoke the
-// client script through sh.
+// Init writes scripts without the execute bit. Both recipes must invoke sh.
 const (
 	clientBuildScript = "scripts/build-clients.sh"
 	clientBuildCmd    = "sh " + clientBuildScript
 )
 
-// Node's client dependencies come from package.json, independent of the
-// service's own spec setting.
 func nodeServiceArtifacts(t *testing.T) Artifacts {
 	t.Helper()
 	r, err := Get("node-service")
@@ -2189,8 +2015,6 @@ func nodeServiceArtifacts(t *testing.T) Artifacts {
 	return r.Artifacts(testParams())
 }
 
-// fileBody returns the rendered file at path or fails the test if it is
-// missing.
 func fileBody(t *testing.T, a Artifacts, path string) string {
 	t.Helper()
 	for _, f := range a.Files {
@@ -2202,8 +2026,6 @@ func fileBody(t *testing.T, a Artifacts, path string) string {
 	return ""
 }
 
-// clientFiles sets HasSecurity to false. Adding a security scheme to the
-// starter spec can change the arguments ogen requires for NewClient.
 func TestScaffoldedSpecHasNoSecuritySchemes(t *testing.T) {
 	spec, err := templates.ReadFile("templates/go-service/openapi.yml.tmpl")
 	if err != nil {
@@ -2215,10 +2037,8 @@ func TestScaffoldedSpecHasNoSecuritySchemes(t *testing.T) {
 	}
 }
 
-// The go-tui scaffold once borrowed go-cli's update.go without defining the
-// version function it called (issue #9). Look for missing functions across the
-// rendered Go files. This syntax check covers calls to plain identifiers
-// without resolving types or imports.
+// go-tui once borrowed update.go without its version function (#9). This
+// check covers bare calls without resolving imports or types.
 func TestEveryRuntimeDefinesWhatItsTemplatesCall(t *testing.T) {
 	for _, name := range Names() {
 		t.Run(name, func(t *testing.T) {
@@ -2231,8 +2051,7 @@ func TestEveryRuntimeDefinesWhatItsTemplatesCall(t *testing.T) {
 			defined := map[string]bool{}
 			var files []*ast.File
 			for _, f := range r.Artifacts(testParams()).Files {
-				// Skip api/ because go generate supplies the rest of that
-				// package after scaffolding.
+				// go generate fills in api/ after scaffolding.
 				if filepath.Ext(f.Path) != ".go" || strings.HasPrefix(f.Path, "api/") {
 					continue
 				}
@@ -2252,8 +2071,7 @@ func TestEveryRuntimeDefinesWhatItsTemplatesCall(t *testing.T) {
 			}
 
 			for _, f := range files {
-				// Approximate local bindings per file to skip calls through
-				// variables and parameters.
+				// Skip calls through local variables and parameters.
 				local := map[string]bool{}
 				ast.Inspect(f, func(n ast.Node) bool {
 					switch v := n.(type) {
@@ -2282,7 +2100,6 @@ func TestEveryRuntimeDefinesWhatItsTemplatesCall(t *testing.T) {
 					}
 					id, ok := call.Fun.(*ast.Ident)
 					if !ok {
-						// Skip methods and other calls without a bare identifier.
 						return true
 					}
 					if defined[id.Name] || local[id.Name] || universe[id.Name] {
@@ -2297,8 +2114,6 @@ func TestEveryRuntimeDefinesWhatItsTemplatesCall(t *testing.T) {
 	}
 }
 
-// universe lists built-ins and type names that can appear as calls without a
-// declaration in the scaffold.
 var universe = map[string]bool{
 	"append": true, "cap": true, "clear": true, "close": true,
 	"complex": true, "copy": true, "delete": true, "imag": true,
@@ -2313,13 +2128,9 @@ var universe = map[string]bool{
 	"uint16": true, "uint32": true, "uint64": true, "uintptr": true, "any": true,
 }
 
-// versionRE checks for three numeric components and an optional prerelease.
-// Short versions and build metadata cannot match.
 var versionRE = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 
-// Compare the scaffold's OapiGenVersion with homelabctl's go.mod requirement.
-// A workspace build can report (devel) in build info even when both pins
-// match.
+// A workspace build can report (devel) even when both generator pins match.
 func TestTheGeneratorPinAgreesWithGoMod(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
 	if err != nil {

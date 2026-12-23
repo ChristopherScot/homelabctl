@@ -95,8 +95,7 @@ func TestPatchAppliesToCronJobKind(t *testing.T) {
 	}
 }
 
-// Re-encoding through a map used to reorder keys and reindent the entire
-// manifest for a one-line change.
+// A map round trip used to reorder the entire manifest for a one-line patch.
 func TestPatchPreservesSurroundingFormatting(t *testing.T) {
 	before := findOutput(t, mustConfig(t, base()), "deployment.yaml")
 
@@ -125,7 +124,6 @@ func TestPatchedOutputKeepsTrailingNewline(t *testing.T) {
 	}
 }
 
-// The renderer used to emit PORT twice if env supplied its own value.
 func TestExplicitPortEnvIsNotDuplicated(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{"PORT": config.EnvLiteral("3000")}
@@ -147,8 +145,6 @@ func TestExplicitEnvOverridesGeneratedDefault(t *testing.T) {
 	}
 }
 
-// Both cases use a configured port. An earlier CronJob renderer duplicated
-// PORT.
 func TestWorkloadShapesShareContainerSpec(t *testing.T) {
 	for _, field := range []string{"- name: PORT", "allowPrivilegeEscalation: false", "readOnlyRootFilesystem: true"} {
 		if body := findOutput(t, mustConfig(t, base()), "deployment.yaml"); !strings.Contains(body, field) {
@@ -193,7 +189,6 @@ func TestServiceWithoutPortGetsTheDefault(t *testing.T) {
 	}
 }
 
-// A CronJob without a configured port has no scrape target.
 func TestCronJobIsNotAnnotatedForScraping(t *testing.T) {
 	c := base()
 	c.Port = 0
@@ -209,8 +204,6 @@ func TestCronJobIsNotAnnotatedForScraping(t *testing.T) {
 	}
 }
 
-// A caller that writes outputs without checking the error must receive no
-// unpatched manifests.
 func TestAllRefusesRatherThanEmittingUnpatchedManifests(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{"Deployment": "spec:\n  replicas: [unclosed"}

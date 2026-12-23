@@ -4,12 +4,12 @@ import "testing"
 
 func TestCertifiableHasNoDomainAllowlist(t *testing.T) {
 	for _, h := range []string{
-		"argo.home.chrisscotmartin.com", // LAN subdomain
-		"approve.chrisscotmartin.com",   // no home label
+		"argo.home.chrisscotmartin.com",
+		"approve.chrisscotmartin.com",
 		"example.org",
-		"a.b.co.uk", // multi-label public suffix
+		"a.b.co.uk",
 		"service.customer-domain.io",
-		"myapp.home", // .home passes the suffix check
+		"myapp.home",
 	} {
 		if !Certifiable(h) {
 			t.Errorf("Certifiable(%q) = false, want true - a real domain was refused", h)
@@ -19,11 +19,11 @@ func TestCertifiableHasNoDomainAllowlist(t *testing.T) {
 
 func TestCertifiableRejectsWhatNoCAWillSign(t *testing.T) {
 	for _, h := range []string{
-		"go",          // single label
-		"argo.lab",    // local convention
-		"svc.local",   // RFC 6762
-		"db.internal", // ICANN private-use
-		"x.test",      // RFC 6761
+		"go",
+		"argo.lab",
+		"svc.local",
+		"db.internal",
+		"x.test",
 		"y.invalid",
 		"z.localhost",
 		"w.example",

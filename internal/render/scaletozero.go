@@ -16,9 +16,8 @@ import (
 // InterceptorRoute and ScaledObject.
 const ScaleToZeroFile = "scale-to-zero.yaml"
 
-// These names match the KEDA HTTP add-on in app-of-apps/apps/keda.yaml
-// in the homelab repo. Keep the Service addresses and the NetworkPolicy
-// check in sync if the chart or namespace changes.
+// Keep these names and the NetworkPolicy check in sync with
+// app-of-apps/apps/keda.yaml in the homelab repo.
 const (
 	kedaNamespace = "keda"
 
@@ -27,7 +26,6 @@ const (
 	externalScaler   = "keda-add-ons-http-external-scaler." + kedaNamespace + ":9090"
 )
 
-// backendComment explains the extra hop in the Ingress manifest.
 func backendComment(c *config.Config) string {
 	if c.ScaleToZero == nil {
 		return ""
@@ -36,7 +34,6 @@ func backendComment(c *config.Config) string {
 		"                # " + ScaleToZeroFile + ". The interceptor forwards requests to the app.\n"
 }
 
-// scaleToZero renders the KEDA resources for an idle service.
 func scaleToZero(c *config.Config, wakingPage string) string {
 	s := c.ScaleToZero
 	var b strings.Builder
@@ -135,16 +132,13 @@ spec:
 
 func wakingPageName(c *config.Config) string { return c.Name + "-waking-page" }
 
-// interceptorAlias names the ExternalName Service in the Ingress namespace.
-// Each app needs its own alias. Otherwise pruning one Argo CD Application
-// could break another app's route to the interceptor.
+// Give each app its own interceptor alias so pruning one app cannot break
+// another's route.
 func interceptorAlias(c *config.Config) string { return c.Name + "-keda-interceptor" }
 
-// pageData encodes the whole ConfigMap data block so indentation and
-// trailing whitespace survive the round trip. A leading tab can break
-// a yaml.v3 block scalar, and a leading U+2028 or U+2029 can disappear.
-// If the decoded page differs, quote it so the encoder escapes those
-// characters.
+// A leading tab can break a YAML block scalar. U+2028 and U+2029 can
+// disappear. Round-trip the whole data block and quote the page if any bytes
+// change.
 func pageData(page string) string {
 	data := encodeYAML(map[string]map[string]string{"data": {"index.html": page}})
 	var back struct{ Data map[string]string }
@@ -155,7 +149,6 @@ func pageData(page string) string {
 	return encodeYAML(map[string]map[string]*yaml.Node{"data": {"index.html": quoted}})
 }
 
-// encodeYAML expects maps of strings or scalar nodes.
 func encodeYAML(v any) string {
 	var b strings.Builder
 	enc := yaml.NewEncoder(&b)
@@ -169,8 +162,6 @@ func encodeYAML(v any) string {
 	return b.String()
 }
 
-// scaleToZeroHolds checks the Deployment, Ingresses and network policies
-// after applying patches and overrides.
 func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]string) error {
 	if c.ScaleToZero == nil {
 		return nil
@@ -193,12 +184,9 @@ func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]strin
 	return interceptorAdmitted(c, d.Spec.Template.Metadata.Labels, manifests)
 }
 
-// takesNoAdjustment rejects edits to scale-to-zero.yaml. A patch for a
-// kind shared with another generated file still applies there. A Service
-// patch, for example, changes only the app's Service.
-//
-// Kustomize runs after these checks. Editing kustomization.yaml could pin
-// the replica count or bypass the interceptor without render noticing.
+// A Service patch can change the app's Service while leaving the interceptor
+// alias alone. Also protect kustomization.yaml because Kustomize runs later
+// and could override replicas or bypass KEDA.
 func takesNoAdjustment(c *config.Config, out []Output) error {
 	if _, ok := c.Overrides[ScaleToZeroFile]; ok {
 		return fmt.Errorf("overrides.%s: the file is rendered whole from scaleToZero and takes no override.\n"+
@@ -243,9 +231,8 @@ func takesNoAdjustment(c *config.Config, out []Output) error {
 		strings.Join(slices.Compact(refused), ", "), ScaleToZeroFile)
 }
 
-// ingressWakes checks each generated Ingress after patches and overrides.
-// Every backend must point to the interceptor and every rule must use a
-// host the InterceptorRoute recognizes.
+// After patching, each backend must point to KEDA and each host must match
+// the InterceptorRoute.
 func ingressWakes(c *config.Config, out []Output) error {
 	routed := map[string]bool{}
 	for _, h := range c.Ingress.Hosts {
@@ -291,7 +278,6 @@ func ingressWakes(c *config.Config, out []Output) error {
 		strings.Join(astray, ", "), interceptorAlias(c), interceptorPort)
 }
 
-// appliedIngress captures the backends and hosts to verify after rendering.
 type appliedIngress struct {
 	Metadata struct {
 		Name string `yaml:"name"`
@@ -322,7 +308,6 @@ func (b ingressBackend) isInterceptor(c *config.Config) bool {
 	return b.Service.Name == interceptorAlias(c) && b.Service.Port.Number == interceptorPort
 }
 
-// appliedDeployment holds the fields needed to check scaling and pod selection.
 type appliedDeployment struct {
 	Metadata struct {
 		Name string `yaml:"name"`
@@ -365,8 +350,6 @@ func deploymentAsApplied(c *config.Config, out []Output) (appliedDeployment, err
 	return *found, nil
 }
 
-// eachDocument reads each YAML document's header so fn can choose how
-// to decode the rest.
 func eachDocument(body string, fn func(apiVersion, kind string, doc *yaml.Node) error) error {
 	dec := yaml.NewDecoder(strings.NewReader(body))
 	for {
@@ -391,14 +374,9 @@ func eachDocument(body string, fn func(apiVersion, kind string, doc *yaml.Node) 
 	}
 }
 
-// interceptorAdmitted checks ingress policies listed in manifests against
-// the rendered pod labels. Requests now arrive from KEDA. A policy that
-// only allows nginx can leave an otherwise healthy service unreachable.
-//
-// Kubernetes combines the permissions of all matching policies. One rule
-// allowing the interceptor suffices. The check also passes if none of the
-// listed policies governs these pods. It cannot see policies from elsewhere
-// in the cluster.
+// A policy allowing only nginx blocks requests from KEDA. If any ingress
+// policies select these pods, one rule allowing the interceptor suffices. We
+// can check only policies in the listed manifests.
 func interceptorAdmitted(c *config.Config, pod map[string]string, manifests map[string]string) error {
 	var refusing []string
 	for _, name := range c.Manifests {
@@ -426,7 +404,6 @@ func interceptorAdmitted(c *config.Config, pod map[string]string, manifests map[
 		strings.Join(refusing, ", "), kedaNamespace, c.Port, kedaNamespace)
 }
 
-// networkPolicy contains the selectors, peers and ports used by this check.
 type networkPolicy struct {
 	Metadata struct {
 		Name      string `yaml:"name"`
@@ -459,9 +436,8 @@ type labelSelector struct {
 	} `yaml:"matchExpressions"`
 }
 
-// networkPolicies decodes only networking.k8s.io/v1 NetworkPolicies.
-// Other APIs such as Calico use different rules. Decoding one as a
-// Kubernetes policy could make it appear to allow all traffic.
+// Decode only networking.k8s.io/v1 policies. Reading a Calico policy as a
+// Kubernetes policy could suggest it allows all traffic.
 func networkPolicies(body string) ([]networkPolicy, error) {
 	var out []networkPolicy
 	err := eachDocument(body, func(apiVersion, kind string, doc *yaml.Node) error {
@@ -478,8 +454,6 @@ func networkPolicies(body string) ([]networkPolicy, error) {
 	return out, err
 }
 
-// governsIngressTo reports whether the policy covers incoming traffic
-// to a pod with these labels in this namespace.
 func (p networkPolicy) governsIngressTo(pod map[string]string, namespace string) bool {
 	if p.Metadata.Namespace != "" && p.Metadata.Namespace != namespace {
 		return false
@@ -491,9 +465,8 @@ func (p networkPolicy) governsIngressTo(pod map[string]string, namespace string)
 	return len(p.Spec.PolicyTypes) == 0 || slices.Contains(p.Spec.PolicyTypes, "Ingress")
 }
 
-// admitsInterceptor looks for a rule allowing TCP traffic from the KEDA
-// namespace to the container port. It cannot verify a named port, an IP
-// range or a selector that requires specific interceptor pod labels.
+// Look for TCP access from the KEDA namespace to the container port. Named
+// ports, IP ranges and interceptor pod labels require cluster data.
 func (p networkPolicy) admitsInterceptor(port int) bool {
 	kedaLabels := map[string]string{"kubernetes.io/metadata.name": kedaNamespace}
 	for _, rule := range p.Spec.Ingress {
@@ -531,8 +504,6 @@ func (s labelSelector) empty() bool {
 	return len(s.MatchLabels) == 0 && len(s.MatchExpressions) == 0
 }
 
-// matches requires every label and expression to match. An empty selector
-// matches any set of labels.
 func (s labelSelector) matches(labels map[string]string) bool {
 	for k, v := range s.MatchLabels {
 		if labels[k] != v {

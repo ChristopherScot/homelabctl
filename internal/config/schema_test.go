@@ -14,7 +14,6 @@ func TestSchemaIsValidJSON(t *testing.T) {
 	}
 }
 
-// An omitted property makes the schema reject a field that Config can decode.
 func TestSchemaCoversConfig(t *testing.T) {
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(Schema), &raw); err != nil {
@@ -30,7 +29,7 @@ func TestSchemaCoversConfig(t *testing.T) {
 		tag := tt.Field(i).Tag.Get("yaml")
 		name := strings.Split(tag, ",")[0]
 		if name == "" || name == "-" {
-			continue // not settable from YAML
+			continue
 		}
 		if _, ok := props[name]; !ok {
 			t.Errorf("config field %q is accepted from YAML but missing from Schema", name)
