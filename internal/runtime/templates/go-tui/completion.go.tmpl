@@ -9,20 +9,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// completionInstallCmd adds the hook to a Bash or Zsh startup file if
-// missing. For fish, it prints the command to create a completion file.
+// completionInstallCmd adds the completion hook to a Bash or Zsh startup file
+// if missing. For fish it creates the directory and returns an error with the
+// command to run.
 func completionInstallCmd(binary string) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{
 		Use:       "install [bash|zsh|fish]",
-		Short:     "add shell completion to your shell config",
+		Short:     "install Bash or Zsh completion, or show the fish setup command",
 		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 		ValidArgs: []string{"bash", "zsh", "fish"},
 		RunE: func(_ *cobra.Command, args []string) error {
 			return installCompletion(binary, args[0], file)
 		},
 	}
-	cmd.Flags().StringVar(&file, "file", "", "append to this file instead of the shell's default rc")
+	cmd.Flags().StringVar(&file, "file", "", "shell startup file (fish uses only its directory)")
 	return cmd
 }
 
@@ -41,7 +42,7 @@ func installCompletion(binary, shell, file string) error {
 		rc = filepath.Join(home, ".bashrc")
 		line = fmt.Sprintf("source <(%s completion bash)", binary)
 	case "fish":
-		// fish autoloads from this directory, so there is no rc line.
+		// fish loads scripts from its completions directory.
 		dir := filepath.Join(home, ".config", "fish", "completions")
 		if file != "" {
 			dir = filepath.Dir(file)

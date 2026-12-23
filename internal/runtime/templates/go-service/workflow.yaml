@@ -125,7 +125,7 @@ jobs:
 
           git tag "v$version"
           git push origin "v$version"
-          echo "tagged v$version - consumers can now: go get $GITHUB_REPOSITORY@v$version"
+          echo "tagged v$version"
           echo "publish=true" >> "$GITHUB_OUTPUT"
         id: spec
 

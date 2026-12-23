@@ -62,9 +62,11 @@ generated files with the spec. The compiler checks that `service` implements
 | `generate.go` | Your own `//go:generate` directives |
 | `generate_clients.go` | The pinned generator command that `regen` rewrites |
 
-For an operation with an `after` query parameter, a `nextCursor` field
-and one result array, add `x-oapi-gen-pagination: {}` to generate typed
-iterators. Set `cursor`, `next` or `items` for other pagination layouts.
+To generate typed iterators, give the operation an `operationId` and
+add `x-oapi-gen-pagination: {}`. Accept an optional `after` query
+parameter. Define a `200` response with an `application/json` schema
+containing one result array and an optional `nextCursor` field. For
+other field names, set `cursor`, `next` or `items` in the extension.
 
 Use `homelabctl regen --check` to check client versions and template
 files without running any generators. CI also runs `homelabctl regen`
@@ -144,15 +146,15 @@ service directory. Sign in to npm with an account that can publish under
 ```
 
 For later releases, configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
-Keep the npm scope lowercase and match the spelling of the GitHub owner
-and repository.
+Use npm 11.15 or later for `--allow-publish`. Keep the npm scope
+lowercase and match the spelling of the GitHub owner and repository.
 
 ```sh
 npm trust github {{ .NPMPackage }} \
   --file publish.yaml --repo {{ .Owner }}/{{ .RepoName }} --allow-publish
 ```
 
-After CI builds a new version, run `publish.yaml` manually in GitHub Actions.
+After CI builds a new version, run `publish.yaml` on the tag in GitHub Actions.
 It listens for `v*` tag pushes, but CI uses `GITHUB_TOKEN`. GitHub
 [skips push workflows triggered by that token](https://docs.github.com/en/actions/concepts/security/github_token).
 Each run checks every `clients/ts` package in the repository and skips

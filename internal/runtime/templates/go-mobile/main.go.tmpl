@@ -34,8 +34,7 @@ func main() {
 		}
 		os.Exit(0)
 	}()
-	// Gio needs the main thread for platform events. On Android,
-	// app.Main returns control to the system.
+	// Call app.Main last. Some platforms use the main thread for window events.
 	app.Main()
 }
 
