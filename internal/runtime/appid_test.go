@@ -2,8 +2,6 @@ package runtime
 
 import "testing"
 
-// Android uses the application ID across releases, so changes to the
-// conversion can leave users with a second app.
 func TestAppID(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -25,7 +23,6 @@ func TestAppID(t *testing.T) {
 	}
 }
 
-// A project without a module still needs a dotted ID.
 func TestAppIDWithoutAModule(t *testing.T) {
 	p := Params{Name: "pokedex"}
 	if got := p.AppID(); got != "app.pokedex" {

@@ -6,12 +6,10 @@ import (
 	"path/filepath"
 )
 
-// SchemaFileName names the editor schema referenced by config.yaml.
 const SchemaFileName = "config.schema.json"
 
-// WriteSchema creates or refreshes the editor's copy of [Schema] in dir. It
-// replaces local edits but skips an identical file. [Load] uses the embedded
-// schema.
+// WriteSchema refreshes the editor copy in dir, replacing local edits. [Load]
+// always uses the embedded [Schema].
 func WriteSchema(dir string) error {
 	path := filepath.Join(dir, SchemaFileName)
 	if current, err := os.ReadFile(path); err == nil && string(current) == Schema {

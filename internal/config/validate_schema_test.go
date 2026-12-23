@@ -11,7 +11,6 @@ func TestSchemaCompiles(t *testing.T) {
 	}
 }
 
-// These inputs exercise the raw schema checks in Load.
 func TestSchemaConstraintsAreEnforced(t *testing.T) {
 	base := "name: a\nteam: t\nruntime: go-service\n"
 	for _, tc := range []struct{ name, yaml, want string }{
@@ -59,8 +58,6 @@ func TestSchemaReportsEveryProblemAtOnce(t *testing.T) {
 	}
 }
 
-// The schema accepts these fields in isolation. Validate rejects their
-// combination.
 func TestSemanticRulesStillApply(t *testing.T) {
 	_, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"ingress:\n  hosts: [h.example.com]\n  public: true\n  authelia: true\n")

@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// Run the scaffold's script with an npm stub to see which directories it
-// visits. The old ../*/clients/ts glob built a service's own client twice
-// (issue #55) and ran npm in unrelated checkouts (issue #62).
+// The ../*/clients/ts glob built a service's own client twice (#55) and ran
+// npm in unrelated checkouts (#62).
 func TestNodeServiceBuildsOnlyDeclaredClients(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skipf("sh unavailable: %v", err)
@@ -21,15 +20,11 @@ func TestNodeServiceBuildsOnlyDeclaredClients(t *testing.T) {
 	script := fileBody(t, nodeServiceArtifacts(t), clientBuildScript)
 
 	for _, tc := range []struct {
-		name string
-		// Service directory relative to the temporary root.
-		service string
-		// Client directories relative to the temporary root.
-		clients []string
-		// Local dependency paths relative to the service.
+		name     string
+		service  string
+		clients  []string
 		declares []string
-		// Owners of the clients that should build.
-		want []string
+		want     []string
 	}{
 		{
 			name:     "single-service repo beside an unrelated checkout",
@@ -61,8 +56,6 @@ func TestNodeServiceBuildsOnlyDeclaredClients(t *testing.T) {
 					t.Fatal(err)
 				}
 				owner := filepath.Base(filepath.Dir(filepath.Dir(dir)))
-				// The script builds local packages that declare a build
-				// script.
 				writeFile(t, filepath.Join(dir, "package.json"),
 					`{"name":"`+owner+`-client","version":"1.0.0","scripts":{"build":"tsc"}}`)
 			}
@@ -77,7 +70,6 @@ func TestNodeServiceBuildsOnlyDeclaredClients(t *testing.T) {
 			writeFile(t, filepath.Join(svc, "package.json"),
 				`{"name":"svc","version":"0.1.0","dependencies":{`+strings.Join(deps, ",")+`}}`)
 
-			// Record the working directory of each npm invocation.
 			bin := t.TempDir()
 			npm := filepath.Join(bin, "npm")
 			if err := os.WriteFile(npm, []byte("#!/bin/sh\necho RAN \"$PWD\"\n"), 0o755); err != nil {
@@ -86,15 +78,13 @@ func TestNodeServiceBuildsOnlyDeclaredClients(t *testing.T) {
 
 			cmd := exec.Command("sh", "scripts/build-clients.sh")
 			cmd.Dir = svc
-			// Put the npm stub first but keep node and dirname on PATH.
 			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			out, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("build-clients.sh failed: %v\n%s", err, out)
 			}
 
-			// Expect two npm invocations per client, one for ci and one
-			// for run build. A lone install leaves dist/ missing.
+			// npm ci alone leaves dist/ missing.
 			const perClient = 2
 			seen := map[string]int{}
 			for _, l := range strings.Split(string(out), "\n") {
@@ -124,7 +114,6 @@ func TestNodeServiceBuildsOnlyDeclaredClients(t *testing.T) {
 	}
 }
 
-// Report the missing file: path as the author wrote it in package.json.
 func TestNodeServiceRefusesAFileDependencyThatIsNotThere(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skipf("sh unavailable: %v", err)
@@ -156,8 +145,6 @@ func TestNodeServiceRefusesAFileDependencyThatIsNotThere(t *testing.T) {
 	}
 }
 
-// A local dependency can be a utility package without a build script. The
-// client build should skip it.
 func TestNodeServiceSkipsALocalPackageThatIsNotAClient(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skipf("sh unavailable: %v", err)

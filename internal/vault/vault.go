@@ -1,5 +1,4 @@
-// Package vault manages Kubernetes auth roles and ACL policies through Vault's
-// HTTP API.
+// Package vault manages Vault's Kubernetes auth roles and ACL policies.
 package vault
 
 import (
@@ -17,22 +16,20 @@ import (
 	"github.com/hashicorp/vault-client-go/schema"
 )
 
-// Client reads and writes roles and policies on one Vault server.
 type Client struct {
 	api  *vault.Client
 	addr string
 }
 
-// ErrNoAddress means VAULT_ADDR is unset or blank. Guessing a default risks
-// writing a role to the wrong server.
+// ErrNoAddress guards against writing roles to the wrong server when
+// VAULT_ADDR is empty.
 var ErrNoAddress = errors.New("VAULT_ADDR is not set")
 
-// ErrNotFound identifies a 404 response on a role or policy lookup. Callers
-// can check for it with [errors.Is].
+// ErrNotFound means Vault returned 404 for a role or policy lookup.
 var ErrNotFound = errors.New("not found")
 
-// New configures a client for VAULT_ADDR with the given token.
-// It returns [ErrNoAddress] if VAULT_ADDR is unset or blank.
+// New uses VAULT_ADDR and the supplied token. A missing or blank address
+// returns [ErrNoAddress].
 func New(token string) (*Client, error) {
 	addr := strings.TrimSpace(os.Getenv("VAULT_ADDR"))
 	if addr == "" {
@@ -53,13 +50,11 @@ func New(token string) (*Client, error) {
 	return &Client{api: api, addr: addr}, nil
 }
 
-// Address returns the VAULT_ADDR value the client used at creation, even if
-// the environment has changed since then.
+// Address returns VAULT_ADDR as it was when the client was created.
 func (c *Client) Address() string { return c.addr }
 
 // Role binds Kubernetes service accounts and namespaces to Vault policies.
-// Vault accepts durations such as "1h" on write and returns seconds on read.
-// Keep the TTL in seconds so a drift check can compare the two.
+// Compare TTLs in seconds because Vault returns "1h" as 3600.
 type Role struct {
 	ServiceAccounts []string
 	Namespaces      []string
@@ -67,8 +62,7 @@ type Role struct {
 	TTLSeconds      int
 }
 
-// ReadRole returns the named Kubernetes auth role. On a 404 it returns an
-// error wrapping [ErrNotFound].
+// ReadRole wraps [ErrNotFound] on a 404.
 func (c *Client) ReadRole(ctx context.Context, name string) (*Role, error) {
 	resp, err := c.api.Auth.KubernetesReadAuthRole(ctx, name)
 	if err != nil {
@@ -112,8 +106,7 @@ func (c *Client) WriteRole(ctx context.Context, name string, r Role) error {
 	return nil
 }
 
-// ReadPolicy returns an ACL policy document. On a 404 it returns an error
-// wrapping [ErrNotFound].
+// ReadPolicy wraps [ErrNotFound] on a 404.
 func (c *Client) ReadPolicy(ctx context.Context, name string) (string, error) {
 	resp, err := c.api.System.PoliciesReadAclPolicy(ctx, name)
 	if err != nil {
@@ -139,9 +132,8 @@ func isNotFound(err error) bool {
 	return vault.IsErrorStatus(err, http.StatusNotFound)
 }
 
-// strs decodes a list of strings from Vault. A missing field yields nil.
-// Reject malformed data so a drift check can't mistake it for an empty
-// binding.
+// A missing field means no bindings. Treating malformed data the same way
+// could hide drift.
 func strs(v any) ([]string, error) {
 	if v == nil {
 		return nil, nil

@@ -27,7 +27,6 @@ func mustConfig(t *testing.T, c *config.Config) *config.Config {
 	return c
 }
 
-// Start with the same hardening and metrics defaults that config.Load uses.
 func base() *config.Config {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime, c.Port = "svc", "t", "go-service", 3000
@@ -35,7 +34,6 @@ func base() *config.Config {
 	return &c
 }
 
-// Argo CD needs a Kustomization to apply image overrides for this app.
 func TestAlwaysRendersKustomizationWithImages(t *testing.T) {
 	out := mustAll(t, mustConfig(t, base()))
 
@@ -69,8 +67,6 @@ func TestKustomizationListsEveryResource(t *testing.T) {
 		}
 	}
 	for _, o := range out {
-		// Exclude the Kustomization itself and the ApplicationSet
-		// input.
 		if o.Path == "kustomization.yaml" || o.Path == AppEntryFile {
 			continue
 		}
@@ -83,7 +79,6 @@ func TestKustomizationListsEveryResource(t *testing.T) {
 	}
 }
 
-// An override may contain ESO template expressions that must reach ESO intact.
 func TestOverrideSubstitutesOnlyImagePlaceholder(t *testing.T) {
 	c := base()
 	c.Overrides = map[string]string{
@@ -93,7 +88,6 @@ func TestOverrideSubstitutesOnlyImagePlaceholder(t *testing.T) {
 		if o.Path != "deployment.yaml" {
 			continue
 		}
-		// The digest override lives on the Argo CD Application.
 		if !strings.Contains(o.Body, "ghcr.io/o/svc:latest") {
 			t.Errorf("ImageURL placeholder was not substituted in the override:\n%s", o.Body)
 		}
@@ -196,8 +190,6 @@ func TestCronJobStillHardenedAndGetsSecrets(t *testing.T) {
 	}
 }
 
-// The ssl-redirect annotation applies to an entire Ingress. Disabling it for a
-// .lab host must leave the TLS host's redirect alone.
 func TestMixedHostsRenderAsTwoIngresses(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{Hosts: config.IngressHosts("svc.example.com", "svc.lab")}
@@ -255,8 +247,6 @@ func TestSingleCertifiableHostRendersOneIngress(t *testing.T) {
 	}
 }
 
-// A Pod Security Admission label would affect other workloads in the same
-// namespace on their next rollout.
 func TestNoNamespaceIsRendered(t *testing.T) {
 	for _, o := range mustAll(t, mustConfig(t, base())) {
 		if strings.Contains(o.Path, "namespace") {
@@ -268,7 +258,6 @@ func TestNoNamespaceIsRendered(t *testing.T) {
 	}
 }
 
-// Check the pod settings the renderer supplies for restricted namespaces.
 func TestPodMeetsRestrictedWithoutTheNamespaceLabel(t *testing.T) {
 	var dep string
 	for _, o := range mustAll(t, mustConfig(t, base())) {
@@ -294,7 +283,6 @@ func TestPodMeetsRestrictedWithoutTheNamespaceLabel(t *testing.T) {
 	}
 }
 
-// ESO uses remoteRef.key as a literal path, including nested segments.
 func TestVaultPathReachesRemoteRefVerbatim(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "team/svc/config", Keys: config.EnvKeys("TOK")}
@@ -313,7 +301,6 @@ func TestVaultPathReachesRemoteRefVerbatim(t *testing.T) {
 	}
 }
 
-// Keys at different Vault paths can share one ExternalSecret.
 func TestAKeyCanReadFromAnotherVaultPath(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{
@@ -346,7 +333,6 @@ func TestAKeyCanReadFromAnotherVaultPath(t *testing.T) {
 	}
 }
 
-// The check command compares ESOAPIVersion with the cluster's API resources.
 func TestExternalSecretUsesTheSharedAPIVersion(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "svc", Keys: config.EnvKeys("TOK")}
@@ -360,7 +346,6 @@ func TestExternalSecretUsesTheSharedAPIVersion(t *testing.T) {
 	if body == "" {
 		t.Fatal("no externalsecret rendered")
 	}
-	// One occurrence each for SecretStore and ExternalSecret.
 	if got := strings.Count(body, "apiVersion: "+ESOAPIVersion); got != 2 {
 		t.Errorf("declared %s %d times, want 2:\n%s", ESOAPIVersion, got, body)
 	}
@@ -369,8 +354,7 @@ func TestExternalSecretUsesTheSharedAPIVersion(t *testing.T) {
 	}
 }
 
-// Checking the kind alone misses this case. The override still contains a
-// Deployment but bypasses its patch.
+// An override can keep the Deployment while bypassing its patch.
 func TestOverrideShadowingAPatchIsAnError(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{
@@ -416,7 +400,6 @@ func TestOverrideNamingNoGeneratedFileIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("a misspelt override path was accepted")
 	}
-	// Check that the error suggests a valid path alongside the typo.
 	for _, want := range []string{"deploymnet.yaml", "deployment.yaml"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q: %v", want, err)
@@ -424,11 +407,10 @@ func TestOverrideNamingNoGeneratedFileIsAnError(t *testing.T) {
 	}
 }
 
-// The homelab ApplicationSet reads these JSON keys by name.
 func TestAppEntryCarriesTheGeneratorsParameters(t *testing.T) {
 	c := base()
 	c.Team = "me-myself-and-i"
-	c.Namespace = "elsewhere" // exercise a namespace override
+	c.Namespace = "elsewhere"
 	out := mustAll(t, mustConfig(t, c))
 
 	var body string
@@ -454,7 +436,6 @@ func TestAppEntryCarriesTheGeneratorsParameters(t *testing.T) {
 			t.Errorf("%s[%q] = %q, want %q", AppEntryFile, k, got[k], want)
 		}
 	}
-	// The ApplicationSet appends :latest.
 	if strings.Contains(got["image"], ":") {
 		t.Errorf("image %q carries a tag; the template appends :latest", got["image"])
 	}
@@ -475,11 +456,9 @@ func TestIngressPathMountsTheServiceUnderAPrefix(t *testing.T) {
 	if body == "" {
 		t.Fatal("no ingress rendered")
 	}
-	// The path boundary keeps /apifoo from matching /api.
 	if !strings.Contains(body, "path: /api(/|$)(.*)") {
 		t.Errorf("rule path does not guard the prefix boundary:\n%s", body)
 	}
-	// The rewrite uses the regex's second capture group.
 	for _, want := range []string{
 		`nginx.ingress.kubernetes.io/use-regex: "true"`,
 		"nginx.ingress.kubernetes.io/rewrite-target: /$2",
@@ -508,8 +487,6 @@ func TestIngressWithoutAPathIsAPlainPrefix(t *testing.T) {
 	}
 }
 
-// Argo CD needs the directory containing kustomization.yaml, one level below
-// deploy/.
 func TestAppEntryPointsAtTheManifestDirectory(t *testing.T) {
 	c := base()
 	src := Source{RepoURL: "https://github.com/o/mono", Path: "services/svc/deploy"}
@@ -555,7 +532,6 @@ func mustAllSrc(t *testing.T, c *config.Config, src Source) []Output {
 	return outs
 }
 
-// A user-supplied custom resource must survive the copy byte for byte.
 func TestManifestsAreCopiedAndListed(t *testing.T) {
 	const db = `apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -599,7 +575,6 @@ spec:
 	t.Error("no kustomization.yaml rendered")
 }
 
-// One malformed resource can prevent Kustomize from building the service.
 func TestManifestsMustBeKubernetes(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"no apiVersion or kind", "just: some values\nnested:\n  a: 1\n"},
@@ -623,7 +598,6 @@ func TestManifestsMustBeKubernetes(t *testing.T) {
 	}
 }
 
-// Skipping an unread file could let Argo CD prune its resources.
 func TestMissingManifestIsAnError(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "pokedex"
@@ -638,8 +612,6 @@ func TestMissingManifestIsAnError(t *testing.T) {
 	}
 }
 
-// Init validates --overwrite against Files. Compare it with the paths All
-// produces so a valid override target cannot disappear from the list.
 func TestFilesNamesWhatAllRenders(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -728,8 +700,6 @@ func TestFilesNeedsNoSource(t *testing.T) {
 	}
 }
 
-// A user-supplied service.yaml used to overwrite the generated Service. Its
-// copy belongs in manifests/ even if both files have the same name.
 func TestManifestsCannotShadowGeneratedFiles(t *testing.T) {
 	const doc = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"
 	for _, name := range []string{"service.yaml", "deployment.yaml", "kustomization.yaml"} {
@@ -783,9 +753,8 @@ func TestManifestsRejectDuplicates(t *testing.T) {
 	}
 }
 
-// A split on "\n---\n" missed separators with CRLF or trailing whitespace.
-// yaml.Unmarshal then checked the first document and skipped the malformed
-// second one.
+// Splitting on "\n---\n" once skipped a malformed second document after a
+// CRLF separator.
 func TestValidManifestSeesEveryDocument(t *testing.T) {
 	const good = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ok\n"
 	const bad = "this is: not a manifest\n"
@@ -834,8 +803,6 @@ func TestPublicIsPerHost(t *testing.T) {
 		}
 	}
 
-	// Check hosts within each document. Both controller names appear in
-	// the same file.
 	for _, doc := range strings.Split(body, "\n---\n") {
 		public := strings.Contains(doc, "ingressClassName: public")
 		if public && strings.Contains(doc, "svc.home.example.com") {
@@ -847,7 +814,6 @@ func TestPublicIsPerHost(t *testing.T) {
 	}
 }
 
-// A service with one public host still needs the -public suffix.
 func TestPublicIngressIsAlwaysNamedPublic(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "svc"
@@ -874,8 +840,6 @@ func TestPublicIngressIsAlwaysNamedPublic(t *testing.T) {
 	}
 }
 
-// Sharing a Secret across host sets can make cert-manager overwrite one
-// certificate while issuing the other.
 func TestEachIngressGetsItsOwnTLSSecret(t *testing.T) {
 	yes := true
 	c := config.Defaults()
@@ -916,8 +880,8 @@ func TestEachIngressGetsItsOwnTLSSecret(t *testing.T) {
 	}
 }
 
-// Check the parsed pod template. A previous indentation error left the scrape
-// keys beside metadata, where a text search found them but Alloy could not.
+// A text search once found scrape keys beside metadata, where Alloy ignores
+// them.
 func TestScrapeAnnotationsLandOnThePodTemplate(t *testing.T) {
 	for _, tc := range []struct {
 		kind string
@@ -962,8 +926,6 @@ func TestScrapeAnnotationsLandOnThePodTemplate(t *testing.T) {
 	}
 }
 
-// With a digest pin, the node can reuse a cached image without contacting the
-// registry.
 func TestContainersPullOnlyWhenTheImageIsMissing(t *testing.T) {
 	for _, tc := range []struct {
 		kind string
@@ -999,7 +961,6 @@ func TestContainersPullOnlyWhenTheImageIsMissing(t *testing.T) {
 	}
 }
 
-// podTemplate finds the pod template in a Deployment or CronJob.
 func podTemplate(t *testing.T, doc map[string]any, kind string) map[string]any {
 	t.Helper()
 	spec, _ := doc["spec"].(map[string]any)
@@ -1053,7 +1014,6 @@ func TestCronJobGetsNoPortEnvVar(t *testing.T) {
 		t.Errorf("a cronjob was given a PORT:\n%s", body)
 	}
 
-	// A bare env key would decode as null.
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatalf("parsing cronjob.yaml: %v", err)
@@ -1102,7 +1062,6 @@ func TestMinVersionReachesThePodAsAnEnvVar(t *testing.T) {
 	}
 }
 
-// An omitted minimum and the explicit default both leave MIN_VERSION unset.
 func TestAnInertFloorIsNotWrittenToTheManifest(t *testing.T) {
 	for _, v := range []string{"", config.DefaultMinVersion} {
 		c := base()
@@ -1120,7 +1079,6 @@ func TestAnInertFloorIsNotWrittenToTheManifest(t *testing.T) {
 	}
 }
 
-// A public host can have a limit while the LAN host stays unrestricted.
 func TestRateLimitAppliesToTheHostThatAsksForIt(t *testing.T) {
 	yes := true
 	c := base()
@@ -1158,8 +1116,6 @@ func TestRateLimitAppliesToTheHostThatAsksForIt(t *testing.T) {
 	}
 }
 
-// The limit applies to the whole Ingress, so different rates require separate
-// documents.
 func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 	yes := true
 	c := base()
@@ -1183,8 +1139,7 @@ func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 		}
 	}
 
-	// Counting documents missed a collision when both Ingresses used the
-	// name svc-public.
+	// Counting documents missed two Ingresses named svc-public.
 	seen := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?m)^  name: (.+)$`).FindAllStringSubmatch(doc, -1) {
 		n := strings.TrimSpace(m[1])
@@ -1193,7 +1148,6 @@ func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 		}
 		seen[n] = true
 	}
-	// The TLS Secrets need distinct names too.
 	certs := map[string]bool{}
 	for _, m := range regexp.MustCompile(`secretName: (\S+)`).FindAllStringSubmatch(doc, -1) {
 		if certs[m[1]] {

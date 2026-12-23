@@ -12,8 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Compile the embedded schema once. A broken schema fails package
-// initialisation, including in tests.
 var compiled = mustCompileSchema()
 
 func mustCompileSchema() *jsonschema.Schema {
@@ -37,14 +35,10 @@ const schemaFile = "config.schema.json"
 // LocalizedString needs a non-nil printer even for English messages.
 var printer = message.NewPrinter(language.English)
 
-// validateAgainstSchema checks the YAML before decoding into Config would lose
-// the distinction between zero and an omitted field. [Config.Validate] checks
-// relationships between fields after defaulting.
 func validateAgainstSchema(b []byte) error {
 	var doc any
 	if err := yaml.Unmarshal(b, &doc); err != nil {
-		// Let the decoder in Load report malformed YAML with its
-		// location.
+		// Let Load report the syntax error with its location.
 		return nil
 	}
 	if doc == nil {
@@ -63,8 +57,7 @@ func validateAgainstSchema(b []byte) error {
 	return fmt.Errorf("invalid config:\n%s", strings.Join(schemaProblems(ve), "\n"))
 }
 
-// clarifyBound spells out inclusive bounds so an error like "want 1" cannot
-// read as a requirement for one replica.
+// A minimum of one replica can read as exactly one in the default error.
 func clarifyBound(msg string) string {
 	switch {
 	case strings.HasPrefix(msg, "minimum: "):
@@ -75,8 +68,6 @@ func clarifyBound(msg string) string {
 	return msg
 }
 
-// schemaProblems returns one sorted list of messages from the leaves of the
-// validation tree.
 func schemaProblems(ve *jsonschema.ValidationError) []string {
 	var out []string
 	var walk func(*jsonschema.ValidationError)

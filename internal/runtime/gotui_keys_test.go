@@ -10,12 +10,8 @@ import (
 	"time"
 )
 
-// The scaffold forwards unhandled keys to the Bubbles list. Its default quit
-// bindings include v in v2.2.1 and Esc in v2.2.2. Exercise both keys against
-// the rendered model.
-//
-// Run Lock without init's Upgrade so the test uses the version in the
-// template. The Esc case guards against a later dependency change.
+// The list bound quit to v in Bubbles v2.2.1 and Esc in v2.2.2. Skip Upgrade
+// to test both keys against the version pinned in the scaffold.
 func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	if testing.Short() {
 		t.Skip("downloads the scaffold's dependencies")
@@ -47,8 +43,6 @@ func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	}
 }
 
-// runIn returns the command's combined output and fails the test on an error
-// or a five-minute timeout.
 func runIn(t *testing.T, dir string, argv ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)

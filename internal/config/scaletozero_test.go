@@ -12,7 +12,6 @@ ingress:
   hosts: [svc.example.com]
 `
 
-// An empty scaleToZero block enables scaling with the default cooldown.
 func TestScaleToZeroIsOptInAndDefaultsItsIdleTime(t *testing.T) {
 	if c := loadYAML(t, sleepyService); c.ScaleToZero != nil {
 		t.Fatalf("a config without scaleToZero sleeps: %+v", c.ScaleToZero)
@@ -59,7 +58,6 @@ func TestScaleToZeroRefusesConfigsItCannotWake(t *testing.T) {
 	}
 }
 
-// An explicit / must work like an omitted path.
 func TestScaleToZeroAcceptsTheRootPath(t *testing.T) {
 	loadYAML(t, "name: svc\nteam: t\nruntime: node-service\ningress:\n  hosts: [svc.example.com]\n  path: /\nscaleToZero: {}\n")
 }

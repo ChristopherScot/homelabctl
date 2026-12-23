@@ -1,22 +1,17 @@
-// Package textdiff computes line diffs with surrounding context. Callers
-// normalise the input and format the result.
+// Package textdiff computes line diffs with surrounding context.
 package textdiff
 
-// Hunks groups changes to old and new with nearby context. Each line starts
-// with a space for context, '-' for a deletion, or '+' for an addition.
-//
-// Matching the longest common subsequence preserves duplicate lines. A set
-// comparison would miss a second copy of a line.
+// Hunks preserves duplicates and groups changes with nearby lines. Each line
+// starts with a space for context, '-' for a deletion or '+' for an addition.
 func Hunks(old, new []string) [][]string {
 	return hunks(lcsOps(old, new))
 }
 
 type op struct {
-	kind byte // ' ' context, '-' removed, '+' added
+	kind byte
 	text string
 }
 
-// lcsOps builds an edit script from the longest common subsequence of a and b.
 func lcsOps(a, b []string) []op {
 	// table[i][j] = length of the LCS of a[i:] and b[j:].
 	table := make([][]int, len(a)+1)

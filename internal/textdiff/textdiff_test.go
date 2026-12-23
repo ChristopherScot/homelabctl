@@ -75,7 +75,6 @@ func TestDistantChangesDoNotDragInTheWholeFile(t *testing.T) {
 	for _, h := range hs {
 		total += len(h)
 	}
-	// Allow contextLines on each side plus the deleted and added lines.
 	if total > 2*contextLines+2 {
 		t.Errorf("one change produced %d lines, want <= %d", total, 2*contextLines+2)
 	}
