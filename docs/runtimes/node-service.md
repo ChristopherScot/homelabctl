@@ -111,18 +111,22 @@ its caller in the same commit without publishing a package.
 and `devDependencies`. Each directory needs a `package.json`. For each
 package with a build script, it runs `npm ci` and `npm run build` there.
 The client needs its own lockfile for this step. Both `make deps` and
-the Docker build run the script. After regenerating a sibling client,
-rerun `make deps` and restart the development watchers if they missed
-the change.
+the Docker build run the script. They skip packages without a build
+script. The generated client bundles its fetch code. Declare any runtime
+dependencies in the package that imports them. For generated clients,
+change the generator, since regen replaces the package manifest.
 
-The scaffold sets `resolve.preserveSymlinks: true` in `vite.config.ts`.
-Its `start` and `dev:fast` scripts use Node's default resolution.
-The generated client currently bundles its own fetch support and
-declares no runtime dependencies. If a linked package needs dependencies
-from the consumer, check resolution in both Vite and Node. A separate
-browser build may need the same Vite setting. For a direct Node invocation,
-try `node --preserve-symlinks server.ts` and verify the dependency is
-installed where Node will look for it.
+After running `homelabctl regen` in the Go service, run `make client`
+in `services/web`. The service imports the compiled files in `dist/`,
+which regen doesn't rebuild. Both `npm run dev` and `npm run dev:fast`
+pick up changes to the rebuilt client.
+
+If a watcher keeps serving the old client, remove
+`resolve.preserveSymlinks: true` from older Vite configs and
+`--preserve-symlinks` from Node scripts. Those settings point the
+watchers at the link in `node_modules` instead of the client directory.
+Check any separate browser build too. Regen leaves Vite configs and
+Node scripts alone.
 
 Add `services/hello/**` to both the `push` and `pull_request` path filters
 in `.github/workflows/web.yaml`. Otherwise an API-only change can skip
