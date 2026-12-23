@@ -297,6 +297,10 @@ Use a leading `v` and three version numbers. Omitting `minVersion` or
 setting it to `v0.0.1` leaves `MIN_VERSION` unset unless you provide
 `env.MIN_VERSION`, which takes precedence.
 
+If the live Deployment sets `MIN_VERSION`, preflight can block a render
+even when `minVersion` supplies that value. It checks `env` and secret
+keys for the variable. Review the proposed change before using `--force`.
+
 ### Patching a generated manifest
 
 Key each YAML fragment by resource kind. This patch adds a Deployment
