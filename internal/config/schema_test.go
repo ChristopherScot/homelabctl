@@ -14,9 +14,7 @@ func TestSchemaIsValidJSON(t *testing.T) {
 	}
 }
 
-// The schema is hand-maintained, so it can drift from the struct. A field
-// the struct accepts but the schema omits gets flagged as an unknown key
-// in the editor - the opposite of the point.
+// An omitted property makes the schema reject a field that Config can decode.
 func TestSchemaCoversConfig(t *testing.T) {
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(Schema), &raw); err != nil {

@@ -7,10 +7,7 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// An env var is resolved when the container starts and never again, so
-// a rotated credential does not reach a running pod. Without the
-// annotation the failure is "the password changed and the pod is still
-// using the old one", which nothing reports.
+// A running container keeps the old environment value until it restarts.
 func TestReloaderFollowsAnEnvSecretRef(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{
@@ -22,8 +19,6 @@ func TestReloaderFollowsAnEnvSecretRef(t *testing.T) {
 	}
 }
 
-// The ESO-synced secret counts too - it was already unwatched before
-// this change, so every service using `secrets:` was on manual restart.
 func TestReloaderFollowsTheServiceSecret(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "svc/config", Keys: config.EnvKeys("TOKEN")}
@@ -33,7 +28,7 @@ func TestReloaderFollowsTheServiceSecret(t *testing.T) {
 	}
 }
 
-// Both sources, sorted and deduplicated, in one comma-separated value.
+// The same Secret supplies two variables but needs one watch.
 func TestReloaderMergesBothSources(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "svc/config", Keys: config.EnvKeys("TOKEN")}
@@ -47,8 +42,6 @@ func TestReloaderMergesBothSources(t *testing.T) {
 	}
 }
 
-// A service reading no secrets gets no annotation - an annotation
-// naming nothing is a line that says nothing.
 func TestReloaderAbsentWithoutSecrets(t *testing.T) {
 	body := findOutput(t, mustConfig(t, base()), "deployment.yaml")
 	if strings.Contains(body, "reloader.stakater.com") {
@@ -56,10 +49,7 @@ func TestReloaderAbsentWithoutSecrets(t *testing.T) {
 	}
 }
 
-// Metrics and reload annotations share one block. Two `annotations:`
-// keys would be a duplicate mapping key, and YAML keeps the last -
-// so the metrics annotations would silently disappear and Alloy would
-// stop scraping with nothing to say about it.
+// Duplicate annotations keys can drop the Alloy scrape settings.
 func TestAnnotationsShareOneBlock(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{
@@ -77,9 +67,6 @@ func TestAnnotationsShareOneBlock(t *testing.T) {
 	}
 }
 
-// A cronjob has no port and so no metrics annotations, but it still
-// reads secrets. The reload annotation must not depend on the metrics
-// block existing.
 func TestReloaderOnACronJobWithoutMetrics(t *testing.T) {
 	c := base()
 	c.Kind = "cronjob"

@@ -15,9 +15,6 @@ func TestTokenPrefersTheEnvironment(t *testing.T) {
 	}
 }
 
-// `vault login` writes this file, whatever auth method it used. Reading
-// it is what lets someone who can already use `vault` use this tool
-// without setting anything else up.
 func TestTokenReadsTheFileVaultLoginWrites(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VAULT_TOKEN", "")
@@ -46,9 +43,6 @@ func TestTokenHonoursAnExplicitFile(t *testing.T) {
 	}
 }
 
-// With nothing available the error has to say what to do. It used to
-// shell out to `op`, which failed with "exit status 1" on any machine
-// that was not one particular laptop.
 func TestTokenSaysHowToGetOne(t *testing.T) {
 	t.Setenv("VAULT_TOKEN", "")
 	t.Setenv("VAULT_TOKEN_FILE", "")

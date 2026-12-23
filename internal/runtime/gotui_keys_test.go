@@ -10,18 +10,12 @@ import (
 	"time"
 )
 
-// A scaffolded TUI quits on q and ctrl+c and on nothing else.
+// The scaffold forwards unhandled keys to the Bubbles list. Its default quit
+// bindings include v in v2.2.1 and Esc in v2.2.2. Exercise both keys against
+// the rendered model.
 //
-// Update passes every key it does not handle on to the bubbles list,
-// so any quit binding the list keeps quits the program on a key the
-// scaffold never mentions. This renders a real scaffold, runs the
-// runtime's Lock commands, and presses keys against its own model.
-//
-// It runs Lock only, not init's Upgrade (`go get -u`), whose result
-// changes whenever bubbles releases, so it tests the template's pinned
-// bubbles. There the list's extra quit key is v. esc is checked as well
-// because it is the list's quit key in later releases, which is what
-// init's upgrade installs; at the pin, that row cannot fail.
+// Run Lock without init's Upgrade so the test uses the version in the
+// template. The Esc case guards against a later dependency change.
 func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	if testing.Short() {
 		t.Skip("downloads the scaffold's dependencies")
@@ -44,7 +38,7 @@ func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	for _, argv := range r.Lock(p) {
 		runIn(t, dir, argv...)
 	}
-	// go test passes when -run matches nothing, so check each ran.
+	// go test succeeds if -run matches nothing. Require both pass lines.
 	out := runIn(t, dir, "go", "test", "-count=1", "-v", "-run", "^TestQuitKeys", ".")
 	for _, name := range []string{"TestQuitKeys", "TestQuitKeysWhileFiltering"} {
 		if !strings.Contains(out, "--- PASS: "+name+" ") {
@@ -53,9 +47,8 @@ func TestScaffoldedTUIQuitsOnlyOnItsOwnKeys(t *testing.T) {
 	}
 }
 
-// runIn runs argv in dir and returns its combined output, failing the
-// test if it exits non-zero or takes over five minutes - a stalled
-// module download, say.
+// runIn returns the command's combined output and fails the test on an error
+// or a five-minute timeout.
 func runIn(t *testing.T, dir string, argv ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)

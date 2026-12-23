@@ -21,9 +21,7 @@ func TestValidateReportsAllProblemsAtOnce(t *testing.T) {
 	}
 }
 
-// Authelia resolves on the LAN only, so pairing it with a public host
-// yields an endpoint that dead-ends off-network - invisible until someone
-// tries it from cellular.
+// Off-LAN clients cannot resolve the Authelia sign-in host.
 func TestPublicIngressRejectsAuthelia(t *testing.T) {
 	c := &Config{Name: "a", Team: "t", Runtime: "go-service",
 		Ingress: &Ingress{Hosts: IngressHosts("h.example.com"), Public: true, Authelia: true}}
@@ -77,12 +75,9 @@ func TestCronJobValidation(t *testing.T) {
 	}
 }
 
-// Validate must not touch the Config. It used to apply defaults first,
-// which meant a failed validation still mutated the receiver: a caller
-// that validated, saw an error, fixed one field and validated again was
-// working on a half-defaulted struct.
+// A caller may fix one field and validate the same Config again.
 func TestValidateDoesNotMutate(t *testing.T) {
-	c := Config{Name: "svc"} // missing runtime and image: will fail
+	c := Config{Name: "svc"} // missing team and runtime
 	if err := c.Validate(); err == nil {
 		t.Fatal("Validate() accepted a config with no runtime or image")
 	}
@@ -92,7 +87,6 @@ func TestValidateDoesNotMutate(t *testing.T) {
 	}
 }
 
-// Complete is the one that fills things in.
 func TestCompleteAppliesDefaults(t *testing.T) {
 	c := Config{Name: "svc", Team: "t", Runtime: "go-service",
 		Image: Image{Repository: "ghcr.io/o/svc"}}
@@ -105,8 +99,6 @@ func TestCompleteAppliesDefaults(t *testing.T) {
 	}
 }
 
-// The whole point of decoding over Defaults(): an omitted key keeps its
-// default instead of becoming Go's zero value.
 func TestOmittedFieldsKeepTheirDefaults(t *testing.T) {
 	c := loadYAML(t, "name: a\nteam: t\nruntime: go-service\n")
 
@@ -130,8 +122,6 @@ func TestOmittedFieldsKeepTheirDefaults(t *testing.T) {
 	}
 }
 
-// The other half: an explicit false has to win over the default, which is
-// the case a plain bool cannot express without seeding.
 func TestExplicitFalseOverridesTheDefault(t *testing.T) {
 	c := loadYAML(t, "name: a\nteam: t\nruntime: go-service\nhardened: false\nspec: false\n")
 
@@ -141,13 +131,11 @@ func TestExplicitFalseOverridesTheDefault(t *testing.T) {
 	if c.Spec {
 		t.Error("spec: false was ignored")
 	}
-	// Untouched keys still default.
 	if !c.Metrics {
 		t.Error("metrics was disabled by a neighbouring key")
 	}
 }
 
-// A partial nested block must not wipe its siblings' defaults.
 func TestPartialNestedBlockKeepsSiblingDefaults(t *testing.T) {
 	c := loadYAML(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"resources:\n  cpuRequest: 50m\n")
@@ -160,16 +148,14 @@ func TestPartialNestedBlockKeepsSiblingDefaults(t *testing.T) {
 	}
 }
 
-// The typo that motivated all of this. It must be an error, not silence.
 func TestTypoIsRejected(t *testing.T) {
 	if _, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\nhardend: false\n"); err == nil {
 		t.Fatal("`hardend: false` was accepted; it would ship an unhardened deploy")
 	}
 }
 
-// Nested keys were NOT checked before: the hand-maintained key list only
-// covered the top level, so `ingress.publik` shipped a LAN-only ingress
-// when the author asked for a public one.
+// The old top-level key check missed ingress.publik and left the service on
+// the LAN.
 func TestNestedTypoIsRejected(t *testing.T) {
 	_, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"ingress:\n  hosts: [h.example.com]\n  publik: true\n")
@@ -181,8 +167,6 @@ func TestNestedTypoIsRejected(t *testing.T) {
 	}
 }
 
-// An empty file is not a parse error - it is a config that omits
-// everything, and should fail validation by naming what is missing.
 func TestEmptyFileReportsMissingFieldsNotAParseError(t *testing.T) {
 	_, err := loadYAMLErr(t, "")
 	if err == nil {
@@ -214,11 +198,6 @@ func loadYAMLErr(t *testing.T, body string) (*Config, error) {
 	return Load(path)
 }
 
-// A bare key derives its Vault property by lowercasing; a mapping states
-// it. The mapping form exists because the derivation is wrong whenever
-// the variable repeats its own app name - SHLINK_API_KEY under vaultPath
-// `shlink` would ask for shlink/shlink_api_key, while the convention
-// across this cluster is that the property does not repeat the path.
 func TestSecretKeysDeriveOrStateTheirProperty(t *testing.T) {
 	c := loadYAML(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"secrets:\n  vaultPath: shlink\n  keys:\n"+
@@ -239,9 +218,7 @@ func TestSecretKeysDeriveOrStateTheirProperty(t *testing.T) {
 	}
 }
 
-// A mapping with more than one entry is a typo - almost certainly a
-// missing "- " on the following line - and silently dropping one of them
-// would leave the pod short an environment variable.
+// A missing list marker can turn two entries into one mapping.
 func TestMultiEntrySecretKeyMappingIsRejected(t *testing.T) {
 	_, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"secrets:\n  vaultPath: p\n  keys:\n    - A: one\n      B: two\n")
@@ -250,13 +227,8 @@ func TestMultiEntrySecretKeyMappingIsRejected(t *testing.T) {
 	}
 }
 
-// vaultPath is interpolated into a Vault policy, so anything Vault
-// reads as a pattern widens the grant: "*" yields read on every secret
-// in the mount, which is the cluster-wide role the per-app convention
-// exists to replace.
-// Both readers of vaultPath take it literally, so a pattern is not a
-// broad grant - it is a path that resolves to nothing. Refusing it here
-// turns a sync-time failure in the cluster into a validate-time error.
+// ESO looks up literal keys. The same path goes into a Vault policy where a
+// wildcard could widen access.
 func TestVaultPathMustNameOneLiteralPath(t *testing.T) {
 	for _, bad := range []string{"*", "shlink/*", "kv/*", "../other", "a/../../b", "/leading", "trailing/"} {
 		c := Defaults()
@@ -268,9 +240,7 @@ func TestVaultPathMustNameOneLiteralPath(t *testing.T) {
 	}
 }
 
-// A service that fronts another legitimately reads its secret - the
-// shlink redirector reads shlink's api-key - so the path is not
-// required to equal the service name.
+// A redirector can read the API key of the service it fronts.
 func TestVaultPathMayNameAnotherService(t *testing.T) {
 	for _, ok := range []string{"shlink", "approvald/config", "mysvc", "team/mysvc/config"} {
 		c := Defaults()
@@ -282,8 +252,6 @@ func TestVaultPathMayNameAnotherService(t *testing.T) {
 	}
 }
 
-// A malformed prefix produces an Ingress nginx accepts and routes wrongly,
-// which looks like a bug in the service rather than in its config.
 func TestIngressPathMustBeAUsablePrefix(t *testing.T) {
 	for _, bad := range []string{"api", "/api/", "/a//b"} {
 		c := Defaults()
@@ -303,12 +271,6 @@ func TestIngressPathMustBeAUsablePrefix(t *testing.T) {
 	}
 }
 
-// A runtime's memory floor is a property of the runtime.
-//
-// One pair of numbers served every runtime, sized for Go. The deployed
-// pokedex-web sat at 42Mi a minute after starting against a 64Mi limit
-// and was OOMKilled after five hours - exit 137, a 502 for whoever was
-// looking. The Go service beside it uses 8Mi.
 func TestMemoryDefaultsFollowTheRuntime(t *testing.T) {
 	node := Defaults()
 	node.Name, node.Team, node.Runtime = "svc", "platform", "node-service"
@@ -334,9 +296,6 @@ func TestMemoryDefaultsFollowTheRuntime(t *testing.T) {
 	}
 }
 
-// An explicit resources: block wins over whatever the runtime would
-// default to - otherwise a service that genuinely needs more has no way
-// to say so.
 func TestExplicitResourcesOverrideTheRuntimeDefault(t *testing.T) {
 	c := Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "platform", "node-service"
@@ -351,12 +310,6 @@ func TestExplicitResourcesOverrideTheRuntimeDefault(t *testing.T) {
 	}
 }
 
-// A range violation must not read as an exact requirement.
-//
-// The library prints "minimum: got -1, want 1" for `minimum: 1`, which
-// reads as "1 is the only valid value". It is not - replicas: 2 is
-// fine - and somebody checking that wording goes looking for a
-// constraint that does not exist.
 func TestRangeErrorsSayAtLeastAndAtMost(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"minimum: got -1, want 1", "minimum: got -1, want at least 1"},
@@ -369,8 +322,6 @@ func TestRangeErrorsSayAtLeastAndAtMost(t *testing.T) {
 	}
 }
 
-// And the values a bound permits are actually accepted, so the wording
-// is describing real behaviour.
 func TestReplicasAboveOneAreValid(t *testing.T) {
 	for _, n := range []int{1, 2, 3, 10} {
 		c := Defaults()
@@ -382,11 +333,8 @@ func TestReplicasAboveOneAreValid(t *testing.T) {
 			t.Errorf("replicas: %d was rejected: %v", n, err)
 		}
 	}
-	// Zero means "unset" to Complete, because it is Go's zero value and
-	// a struct built in code cannot say "explicitly zero" - it defaults
-	// to 1. A config FILE does not have that ambiguity, and the schema
-	// rejects `replicas: 0` before Complete ever sees it, which is the
-	// path a user takes.
+	// Complete treats zero as unset in Go. For YAML input, Load rejects
+	// replicas: 0 before calling Complete.
 	c := Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "platform", "go-service"
 	c.Port = 8080
@@ -398,17 +346,12 @@ func TestReplicasAboveOneAreValid(t *testing.T) {
 	if c.Replicas != 1 {
 		t.Errorf("unset replicas defaulted to %d, want 1", c.Replicas)
 	}
-	// Negative is unambiguous, and must fail.
 	c.Replicas = -1
 	if err := c.Complete(); err == nil {
 		t.Error("replicas: -1 was accepted")
 	}
 }
 
-// A key may read from a path other than the service's own, written as
-// `path/property`. It exists for credentials that belong to something
-// else and are reused rather than reissued - the ddns job holds
-// cert-manager's Route 53 key and ntfy's publish token.
 func TestSecretKeyCanNameAnotherVaultPath(t *testing.T) {
 	c := loadYAML(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"secrets:\n  vaultPath: cert-manager/route53\n  keys:\n"+
@@ -432,16 +375,13 @@ func TestSecretKeyCanNameAnotherVaultPath(t *testing.T) {
 	}
 }
 
-// Round-trip: a config this tool writes is one it can read. The bare
-// form survives as bare, and a cross-path key keeps its path.
 func TestSecretKeyRoundTrips(t *testing.T) {
 	for _, k := range []SecretKey{
 		{Env: "NTFY_TOKEN", Property: "ntfy_token"},
 		{Env: "SHLINK_API_KEY", Property: "api-key"},
 		{Env: "NTFY_TOKEN", Property: "grafana_token", Path: "ntfy/config"},
-		// The case that only the Path check catches: the property IS
-		// the lowercased variable, so every other rule says "write the
-		// bare form" - which would drop the path silently.
+		// Encoding this key as a bare name would preserve the property
+		// but lose the path.
 		{Env: "NTFY_TOKEN", Property: "ntfy_token", Path: "ntfy/config"},
 	} {
 		out, err := yaml.Marshal([]SecretKey{k})
@@ -458,9 +398,7 @@ func TestSecretKeyRoundTrips(t *testing.T) {
 	}
 }
 
-// A per-key path lands in the same Vault policy as vaultPath, so it
-// needs the same guard - otherwise the wildcard refused on vaultPath is
-// allowed straight back in one line further down.
+// Per-key paths also go into the Vault policy.
 func TestSecretKeyPathMustNameOneLiteralPath(t *testing.T) {
 	for _, bad := range []string{"*/x", "kv/*/x", "../other/x", "/leading/x"} {
 		c := Defaults()
@@ -474,8 +412,6 @@ func TestSecretKeyPathMustNameOneLiteralPath(t *testing.T) {
 	}
 }
 
-// A reference ending in a slash names a path and no property. It renders
-// an ExternalSecret that applies cleanly and never syncs.
 func TestSecretKeyMustNameAProperty(t *testing.T) {
 	_, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"secrets:\n  vaultPath: p\n  keys:\n    - TOK: ntfy/config/\n")
@@ -484,7 +420,6 @@ func TestSecretKeyMustNameAProperty(t *testing.T) {
 	}
 }
 
-// Two keys writing the same variable means one silently wins.
 func TestDuplicateSecretKeyEnvIsRejected(t *testing.T) {
 	_, err := loadYAMLErr(t, "name: a\nteam: t\nruntime: go-service\n"+
 		"secrets:\n  vaultPath: p\n  keys:\n    - TOK: one\n    - TOK: two\n")
@@ -493,9 +428,6 @@ func TestDuplicateSecretKeyEnvIsRejected(t *testing.T) {
 	}
 }
 
-// A floor nothing can parse refuses nothing, and the failure is silent:
-// the service keeps serving every client while the setting reads as if
-// it were in force.
 func TestMinVersionMustBeSemver(t *testing.T) {
 	for _, bad := range []string{"0.3.0", "latest", "v0.3", "banana", "v0.3.0-"} {
 		c := Defaults()
@@ -507,7 +439,6 @@ func TestMinVersionMustBeSemver(t *testing.T) {
 	}
 }
 
-// One spelling, with the v, matching the VERSION files.
 func TestMinVersionAcceptsAVPrefixedSemver(t *testing.T) {
 	c := Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "t", "go-service"
@@ -517,22 +448,14 @@ func TestMinVersionAcceptsAVPrefixedSemver(t *testing.T) {
 	}
 }
 
-// Absent means "no floor". Seeding a real default would write a line
-// into every scaffolded config that reads like a decision and changes
-// nothing.
 func TestMinVersionDefaultsToAbsent(t *testing.T) {
 	if got := Defaults().MinVersion; got != "" {
 		t.Errorf("Defaults().MinVersion = %q, want empty", got)
 	}
 }
 
-// A host must survive being written back out.
-//
-// init writes config.yaml by marshalling the Config, and IngressHost is
-// the one type that hand-maintains its own MarshalYAML - so a field
-// added to the struct does NOT appear there by existing. rateLimitRPS
-// was added and forgotten, and the limit vanished on the first
-// round-trip with nothing to notice.
+// Init marshals the Config. An earlier IngressHost.MarshalYAML dropped
+// rateLimitRPS when rewriting the file.
 func TestAnIngressHostSurvivesARoundTrip(t *testing.T) {
 	yes := true
 	for _, h := range []IngressHost{

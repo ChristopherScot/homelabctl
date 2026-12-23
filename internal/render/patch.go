@@ -8,30 +8,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Patches let a service adjust generated manifests without taking
-// ownership of them.
-//
-// The previous mechanism replaced a whole file. That is the way a platform
-// tool rots: adding one annotation meant pasting the entire generated
-// Deployment into config.yaml and maintaining a fork of it forever, so
-// every later convention change - a new PSA level, a probe timing fix,
-// a securityContext tightening - silently skipped that service. The
-// failure is invisible and permanent.
-//
-// A patch is a strategic merge: supply only what differs, keyed by
-// resource kind rather than by filename. The base keeps flowing, and
-// render's file layout stays an implementation detail rather than API.
-
-// applyPatches merges each patch into the matching document. Keyed by
-// resource kind (Deployment, CronJob, Service, Ingress, Namespace...),
-// because kind is the stable thing - a filename is render's business.
-//
-// The merge happens on the yaml.Node tree rather than on map[string]any.
-// Decoding to a map throws away key order, indentation and comments, so
-// re-marshalling rewrites the whole document alphabetically at a
-// different indent: a one-line annotation patch would produce a
-// hundred-line diff, and every patched service would have unreadable
-// history. Patching the node tree touches only the keys the patch names.
+// applyPatches merges a patch into each generated document of the matching
+// kind. Editing yaml.Node preserves key order and comments that a map round
+// trip would lose.
 func applyPatches(body string, patches map[string]string, imageRef string) (string, error) {
 	if len(patches) == 0 {
 		return body, nil
@@ -62,8 +41,8 @@ func applyPatches(body string, patches map[string]string, imageRef string) (stri
 		if len(overlay.Content) == 0 {
 			continue
 		}
-		// What the container had before the patch, so a field the merge
-		// drops can be named rather than discovered in the cluster.
+		// Record the generated fields before mergeNodes replaces any
+		// lists.
 		before := containerFields(root.Content[0])
 		mergeNodes(root.Content[0], overlay.Content[0])
 		if err := checkNothingLost(documentKind(&root), before, containerFields(root.Content[0])); err != nil {
@@ -72,8 +51,7 @@ func applyPatches(body string, patches map[string]string, imageRef string) (stri
 
 		var b strings.Builder
 		enc := yaml.NewEncoder(&b)
-		// Match the generated manifests, which are written by hand at two
-		// spaces. The default of four would reindent every patched file.
+		// Match the two-space indent in the generated manifests.
 		enc.SetIndent(2)
 		if err := enc.Encode(root.Content[0]); err != nil {
 			return "", fmt.Errorf("re-marshal %s: %w", documentKind(&root), err)
@@ -81,9 +59,7 @@ func applyPatches(body string, patches map[string]string, imageRef string) (stri
 		enc.Close()
 		docs[i] = strings.TrimRight(b.String(), "\n")
 	}
-	// Re-joining trims the trailing newline off the last document; without
-	// restoring it every patched file ends without one, which shows up as
-	// a spurious "\ No newline at end of file" in every review.
+	// Restore the final newline that TrimRight removed.
 	out := strings.Join(docs, "\n---\n")
 	if !strings.HasSuffix(out, "\n") {
 		out += "\n"
@@ -91,13 +67,10 @@ func applyPatches(body string, patches map[string]string, imageRef string) (stri
 	return out, nil
 }
 
-// containerFields is the set of keys on the first container of a pod
-// template, or nil for a document that has none.
-//
-// Only the first: patches address containers[0], because that is the
-// only one these manifests generate.
+// containerFields returns the top-level keys of the first container, or nil if
+// it finds no container mapping. Each generated pod starts with one container.
 func containerFields(doc *yaml.Node) map[string]bool {
-	// Deployment and CronJob bury the pod template at different depths.
+	// Deployment and CronJob nest their pod templates at different depths.
 	for _, path := range [][]string{
 		{"spec", "template", "spec", "containers"},
 		{"spec", "jobTemplate", "spec", "template", "spec", "containers"},
@@ -124,21 +97,10 @@ func containerFields(doc *yaml.Node) map[string]bool {
 	return nil
 }
 
-// checkNothingLost refuses a patch that removed a field from the
-// generated container.
-//
-// A patched list REPLACES rather than merges - see mergeNodes, where
-// that is deliberate - and `containers` is a list. So a patch that
-// means "add one env var" and writes the container entry to say where
-// to add it silently deletes everything else on it: image, ports,
-// resources, probes, securityContext.
-//
-// That is not hypothetical. It happened: a patch adding DATABASE_URL
-// to pokedex stripped the image, and Argo refused every sync for 25
-// minutes with "spec.template.spec.containers[0].image: Required
-// value" - a message that names the symptom, arrives after the merge
-// request is already merged, and says nothing about the patch that
-// caused it. Failing here costs a second and names the field.
+// checkNothingLost reports fields missing from the first container after a
+// patch. It compares top-level keys when both versions have a container
+// mapping. A patch that added DATABASE_URL to pokedex once replaced the
+// containers list and dropped the image, blocking Argo CD sync.
 func checkNothingLost(kind string, before, after map[string]bool) error {
 	if before == nil || after == nil {
 		return nil
@@ -161,7 +123,7 @@ func checkNothingLost(kind string, before, after map[string]bool) error {
 		kind, strings.Join(lost, ", "))
 }
 
-// documentKind reads the `kind` field of a parsed document.
+// documentKind reads the kind of a parsed document.
 func documentKind(root *yaml.Node) string {
 	if len(root.Content) == 0 {
 		return ""
@@ -181,11 +143,9 @@ func mappingValue(m *yaml.Node, key string) string {
 	return ""
 }
 
-// mergeNodes overlays src onto dst in place. Mappings merge key by key,
-// appending keys the base does not have; every other kind replaces,
-// including sequences - a list merge would need a merge key per field and
-// would surprise more often than it helped. Replacing a list is visible in
-// the patch; a half-merged list is not.
+// mergeNodes overlays src onto dst in place. It merges mappings by key and
+// appends new keys in source order. Sequences replace the whole list because
+// the renderer has no field-specific merge keys.
 func mergeNodes(dst, src *yaml.Node) {
 	if dst.Kind != yaml.MappingNode || src.Kind != yaml.MappingNode {
 		*dst = *src
@@ -211,9 +171,8 @@ func mappingNode(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// PatchedKinds lists the resource kinds a rendered service contains, so an
-// unknown patch key can be reported with the valid options rather than a
-// bare rejection.
+// PatchedKinds lists distinct resource kinds in sorted order for patch
+// diagnostics.
 func PatchedKinds(outs []Output) []string {
 	seen := map[string]bool{}
 	for _, o := range outs {
@@ -229,15 +188,9 @@ func PatchedKinds(outs []Output) []string {
 	return kinds
 }
 
-// documentKinds lists the `kind:` of every YAML document in body, in the
-// order they appear. A file holds more than one when a resource is split
-// - ingress.yaml carries two Ingresses when the hosts cannot share a
-// certificate - so a caller asking "what is in this file" has to see all
-// of them.
-//
-// A document that does not parse is skipped rather than reported: this
-// answers a question about content, and the callers that must reject bad
-// YAML do so where it is generated or patched.
+// documentKinds lists kinds in document order. It recognises the separators
+// the renderer writes and skips malformed documents. Use validManifest to
+// check user-supplied streams.
 func documentKinds(body string) []string {
 	var kinds []string
 	for _, doc := range strings.Split(body, "\n---\n") {

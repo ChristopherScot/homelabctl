@@ -12,7 +12,6 @@ func lines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// flatten joins every hunk so a test can assert on the whole diff.
 func flatten(hs [][]string) string {
 	var all []string
 	for _, h := range hs {
@@ -28,9 +27,6 @@ func TestIdenticalInputProducesNoHunks(t *testing.T) {
 	}
 }
 
-// The bug this package was extracted from: a presence-based comparison
-// reported a file as changed and then printed nothing, because the only
-// difference was how many TIMES a line appeared.
 func TestDuplicateLineIsReported(t *testing.T) {
 	old := lines("env:\n  - name: PORT\n  - name: HOST")
 	nw := lines("env:\n  - name: PORT\n  - name: PORT\n  - name: HOST")
@@ -66,7 +62,6 @@ func TestEmptySides(t *testing.T) {
 	}
 }
 
-// A change in a large file must print a few lines, not the whole file.
 func TestDistantChangesDoNotDragInTheWholeFile(t *testing.T) {
 	var a, b []string
 	for i := 0; i < 100; i++ {
@@ -80,14 +75,12 @@ func TestDistantChangesDoNotDragInTheWholeFile(t *testing.T) {
 	for _, h := range hs {
 		total += len(h)
 	}
-	// One change, contextLines either side, plus the -/+ pair.
+	// Allow contextLines on each side plus the deleted and added lines.
 	if total > 2*contextLines+2 {
 		t.Errorf("one change produced %d lines, want <= %d", total, 2*contextLines+2)
 	}
 }
 
-// Two changes far apart belong to separate hunks, not one run spanning
-// everything between them.
 func TestSeparateChangesGiveSeparateHunks(t *testing.T) {
 	var a []string
 	for i := 0; i < 60; i++ {

@@ -1,19 +1,12 @@
-// Package textdiff computes line diffs with surrounding context.
-//
-// It knows nothing about YAML, manifests or Kubernetes: callers normalise
-// their input and decide how to render the result. Split out of the diff
-// command so it can be tested directly - the command package cannot be
-// imported, and this is the one piece of real algorithm in the tool.
+// Package textdiff computes line diffs with surrounding context. Callers
+// normalise the input and format the result.
 package textdiff
 
-// Hunks diffs two line sequences and returns runs of change with
-// surrounding context, each line prefixed by ' ', '-' or '+'.
+// Hunks groups changes to old and new with nearby context. Each line starts
+// with a space for context, '-' for a deletion, or '+' for an addition.
 //
-// A presence-based comparison is not enough: a line can appear in both
-// versions at different COUNTS - the common case being a value rendered
-// twice - and a diff that reports a file as changed while printing
-// nothing is worse than printing no diff at all. So this does a real
-// longest-common-subsequence walk, which gets duplicates right.
+// Matching the longest common subsequence preserves duplicate lines. A set
+// comparison would miss a second copy of a line.
 func Hunks(old, new []string) [][]string {
 	return hunks(lcsOps(old, new))
 }
@@ -23,7 +16,7 @@ type op struct {
 	text string
 }
 
-// lcsOps walks the two line sequences into an edit script.
+// lcsOps builds an edit script from the longest common subsequence of a and b.
 func lcsOps(a, b []string) []op {
 	// table[i][j] = length of the LCS of a[i:] and b[j:].
 	table := make([][]int, len(a)+1)
@@ -64,14 +57,11 @@ func lcsOps(a, b []string) []op {
 	return ops
 }
 
-// contextLines is how much unchanged YAML to show around a change. Enough
-// to see which block a line belongs to - a bare `value: "3000"` means
-// nothing without the key above it.
+// Include enough context to identify the YAML key above a line like `value:
+// "3000"`.
 const contextLines = 3
 
-// hunks groups the edit script into runs of change plus surrounding
-// context, so a one-line change in a 90-line manifest prints as a few
-// lines rather than the whole file.
+// hunks merges changes whose context overlaps or touches.
 func hunks(ops []op) [][]string {
 	keep := make([]bool, len(ops))
 	for i, o := range ops {

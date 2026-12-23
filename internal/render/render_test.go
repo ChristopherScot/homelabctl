@@ -10,8 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// mustAll renders and fails the test on error, so cases that are not
-// about error handling read as one line.
 func mustAll(t *testing.T, c *config.Config) []Output {
 	t.Helper()
 	outs, err := All(c, Source{})
@@ -29,10 +27,7 @@ func mustConfig(t *testing.T, c *config.Config) *config.Config {
 	return c
 }
 
-// Built from Defaults() rather than a bare literal, because that is how
-// Load builds one: hardening and metrics are on by default, and a test
-// that started from the zero value would render an unhardened pod and
-// quietly assert against it.
+// Start with the same hardening and metrics defaults that config.Load uses.
 func base() *config.Config {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime, c.Port = "svc", "t", "go-service", 3000
@@ -40,9 +35,7 @@ func base() *config.Config {
 	return &c
 }
 
-// The failure that cost the most: without a kustomization,
-// argocd-image-updater skips the app and it stays on a stale image
-// forever, with only a log line to say so.
+// Argo CD needs a Kustomization to apply image overrides for this app.
 func TestAlwaysRendersKustomizationWithImages(t *testing.T) {
 	out := mustAll(t, mustConfig(t, base()))
 
@@ -63,7 +56,6 @@ func TestAlwaysRendersKustomizationWithImages(t *testing.T) {
 	}
 }
 
-// Every rendered file must be listed, or Argo silently does not apply it.
 func TestKustomizationListsEveryResource(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{Hosts: config.IngressHosts("svc.example.com")}
@@ -77,10 +69,8 @@ func TestKustomizationListsEveryResource(t *testing.T) {
 		}
 	}
 	for _, o := range out {
-		// kustomization.yaml would list itself; argocd.json is input for
-		// the ApplicationSet generator rather than a resource. Everything
-		// else is a manifest Argo has to apply, and one missing here is
-		// one that silently never reaches the cluster.
+		// Exclude the Kustomization itself and the ApplicationSet
+		// input.
 		if o.Path == "kustomization.yaml" || o.Path == AppEntryFile {
 			continue
 		}
@@ -88,16 +78,12 @@ func TestKustomizationListsEveryResource(t *testing.T) {
 			t.Errorf("kustomization.yaml does not list %s", o.Path)
 		}
 	}
-	// The converse: a non-manifest listed here makes Argo apply a JSON
-	// file as a Kubernetes resource, which fails the entire sync.
 	if strings.Contains(k, AppEntryFile) {
 		t.Errorf("kustomization.yaml lists %s, which Argo would try to apply:\n%s", AppEntryFile, k)
 	}
 }
 
-// Overrides carry other templating languages - an ExternalSecret body uses
-// ESO's own {{ .username }} and b64enc - so only the image placeholder may
-// be substituted, and the rest must survive untouched.
+// An override may contain ESO template expressions that must reach ESO intact.
 func TestOverrideSubstitutesOnlyImagePlaceholder(t *testing.T) {
 	c := base()
 	c.Overrides = map[string]string{
@@ -154,9 +140,6 @@ func TestIngressClassFollowsPublic(t *testing.T) {
 	}
 }
 
-// A cron job is a different Kubernetes shape, not a different language: it
-// gets no Service, no probes and no rollout strategy, because a pod that
-// exits on purpose has nothing to keep ready.
 func TestCronJobRendersJobShapeNotDeployment(t *testing.T) {
 	c := base()
 	c.Kind = config.KindCronJob
@@ -184,8 +167,6 @@ func TestCronJobRendersJobShapeNotDeployment(t *testing.T) {
 	}
 	for _, want := range []string{
 		`schedule: "*/5 * * * *"`,
-		// Without an explicit zone Kubernetes uses UTC, so a schedule
-		// reading 3am fires at 11pm the evening before in ET.
 		`timeZone: "America/New_York"`,
 		"concurrencyPolicy: Forbid",
 		"restartPolicy: Never",
@@ -200,8 +181,6 @@ func TestCronJobRendersJobShapeNotDeployment(t *testing.T) {
 	}
 }
 
-// Hardening and secrets are workload-independent - they must reach the
-// container whichever shape wraps it.
 func TestCronJobStillHardenedAndGetsSecrets(t *testing.T) {
 	c := base()
 	c.Kind = config.KindCronJob
@@ -219,11 +198,8 @@ func TestCronJobStillHardenedAndGetsSecrets(t *testing.T) {
 	}
 }
 
-// ssl-redirect is a RESOURCE-scoped annotation, so a certified host and
-// an uncertifiable one cannot share an Ingress: turning the redirect off
-// for the LAN name turns it off for the FQDN too. Three services in this
-// cluster were merged that way and two served their admin UI over plain
-// HTTP as a result.
+// The ssl-redirect annotation applies to an entire Ingress. Disabling it for a
+// .lab host must leave the TLS host's redirect alone.
 func TestMixedHostsRenderAsTwoIngresses(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{Hosts: config.IngressHosts("svc.example.com", "svc.lab")}
@@ -244,8 +220,6 @@ func TestMixedHostsRenderAsTwoIngresses(t *testing.T) {
 	}
 	tlsDoc, lanDoc := docs[0], docs[1]
 
-	// The certified half: an issuer, a tls block, and no redirect
-	// override - so HTTPS is still enforced for this name.
 	if !strings.Contains(tlsDoc, "cert-manager.io/cluster-issuer") {
 		t.Error("the certified Ingress has no issuer")
 	}
@@ -256,8 +230,6 @@ func TestMixedHostsRenderAsTwoIngresses(t *testing.T) {
 		t.Errorf("the certified host lost its HTTPS redirect:\n%s", tlsDoc)
 	}
 
-	// The plain half: no issuer at all, which is what makes an
-	// impossible ACME order structurally impossible rather than avoided.
 	if strings.Contains(lanDoc, "cert-manager.io/cluster-issuer") {
 		t.Errorf("the plain Ingress names an issuer; cert-manager would retry an order forever:\n%s", lanDoc)
 	}
@@ -269,7 +241,6 @@ func TestMixedHostsRenderAsTwoIngresses(t *testing.T) {
 	}
 }
 
-// The ordinary case must stay one resource.
 func TestSingleCertifiableHostRendersOneIngress(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{Hosts: config.IngressHosts("svc.example.com")}
@@ -286,13 +257,8 @@ func TestSingleCertifiableHostRendersOneIngress(t *testing.T) {
 	}
 }
 
-// A Namespace is shared infrastructure and this tool works at the level
-// of one app, so it must not render one: Pod Security Admission is a
-// namespace LABEL, and rendering it meant a service imposing its own
-// security level on every neighbour. Adding the redirector to `shlink`
-// would have labelled that namespace restricted, which shlink itself
-// cannot meet - and its pods would have kept running until the next
-// rollout, then failed to start.
+// A Pod Security Admission label would affect other workloads in the same
+// namespace on their next rollout.
 func TestNoNamespaceIsRendered(t *testing.T) {
 	for _, o := range mustAll(t, mustConfig(t, base())) {
 		if strings.Contains(o.Path, "namespace") {
@@ -304,9 +270,7 @@ func TestNoNamespaceIsRendered(t *testing.T) {
 	}
 }
 
-// The other half of that bargain: if this tool will not lock down a
-// namespace, its pod has to be acceptable in one that someone else has.
-// These are exactly the five things PSA `restricted` requires.
+// Check the pod settings the renderer supplies for restricted namespaces.
 func TestPodMeetsRestrictedWithoutTheNamespaceLabel(t *testing.T) {
 	var dep string
 	for _, o := range mustAll(t, mustConfig(t, base())) {
@@ -332,10 +296,7 @@ func TestPodMeetsRestrictedWithoutTheNamespaceLabel(t *testing.T) {
 	}
 }
 
-// The reason config refuses a wildcard in vaultPath: it arrives here as
-// remoteRef.key, which ESO fetches literally. Nothing between the config
-// and Vault expands it, so a pattern would name a secret that does not
-// exist and fail at sync time rather than at validate time.
+// ESO uses remoteRef.key as a literal path, including nested segments.
 func TestVaultPathReachesRemoteRefVerbatim(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "team/svc/config", Keys: config.EnvKeys("TOK")}
@@ -354,9 +315,7 @@ func TestVaultPathReachesRemoteRefVerbatim(t *testing.T) {
 	}
 }
 
-// A key naming its own path reaches remoteRef.key as that path, while
-// the rest of the keys keep the service's. One ExternalSecret, one
-// Secret, one Vault role - only the key differs per entry.
+// Keys at different Vault paths can share one ExternalSecret.
 func TestAKeyCanReadFromAnotherVaultPath(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{
@@ -389,12 +348,7 @@ func TestAKeyCanReadFromAnotherVaultPath(t *testing.T) {
 	}
 }
 
-// Every service declares the same External Secrets apiVersion, so when
-// ESO drops one they all break at the same moment - and quietly: the
-// ExternalSecret stops refreshing while the Secret it already made
-// lingers, so pods run on credentials nobody is renewing.
-//
-// One constant is what lets `check` compare it against the cluster.
+// The check command compares ESOAPIVersion with the cluster's API resources.
 func TestExternalSecretUsesTheSharedAPIVersion(t *testing.T) {
 	c := base()
 	c.Secrets = &config.Secrets{VaultPath: "svc", Keys: config.EnvKeys("TOK")}
@@ -408,7 +362,7 @@ func TestExternalSecretUsesTheSharedAPIVersion(t *testing.T) {
 	if body == "" {
 		t.Fatal("no externalsecret rendered")
 	}
-	// Both the SecretStore and the ExternalSecret, not just one.
+	// One occurrence each for SecretStore and ExternalSecret.
 	if got := strings.Count(body, "apiVersion: "+ESOAPIVersion); got != 2 {
 		t.Errorf("declared %s %d times, want 2:\n%s", ESOAPIVersion, got, body)
 	}
@@ -417,13 +371,8 @@ func TestExternalSecretUsesTheSharedAPIVersion(t *testing.T) {
 	}
 }
 
-// The failure this package exists to prevent: an override replaces a
-// file wholesale, so a patch naming a kind inside that file never runs.
-// It used to happen in silence - render succeeded, Argo reported Synced
-// and Healthy, and the annotation the author wrote was simply absent.
-//
-// Neither existing check caught it: UnknownPatchKinds asks whether the
-// kind is generated, and Deployment is.
+// Checking the kind alone misses this case. The override still contains a
+// Deployment but bypasses its patch.
 func TestOverrideShadowingAPatchIsAnError(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{
@@ -436,7 +385,6 @@ func TestOverrideShadowingAPatchIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("an override swallowed a patch and render reported success")
 	}
-	// Name both halves: which patch, and which file ate it.
 	for _, want := range []string{"Deployment", "deployment.yaml"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q: %v", want, err)
@@ -444,9 +392,6 @@ func TestOverrideShadowingAPatchIsAnError(t *testing.T) {
 	}
 }
 
-// Overrides and patches coexist as long as they do not touch the same
-// file - that is the ordinary case, and making the collision an error
-// must not make the whole combination one.
 func TestOverrideAndPatchOnDifferentFilesBothApply(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{
@@ -466,9 +411,6 @@ func TestOverrideAndPatchOnDifferentFilesBothApply(t *testing.T) {
 	}
 }
 
-// A misspelt override path overrides nothing, while the author believes
-// their file is in charge of that manifest. UnknownOverrides could
-// already see this; nothing called it, so render accepted the typo.
 func TestOverrideNamingNoGeneratedFileIsAnError(t *testing.T) {
 	c := base()
 	c.Overrides = map[string]string{"deploymnet.yaml": "kind: Deployment\n"}
@@ -476,7 +418,7 @@ func TestOverrideNamingNoGeneratedFileIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("a misspelt override path was accepted")
 	}
-	// The typo and a real path, so the fix is readable from the error.
+	// Check that the error suggests a valid path alongside the typo.
 	for _, want := range []string{"deploymnet.yaml", "deployment.yaml"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q: %v", want, err)
@@ -484,14 +426,11 @@ func TestOverrideNamingNoGeneratedFileIsAnError(t *testing.T) {
 	}
 }
 
-// The ApplicationSet template reads these keys by name, so a rename here
-// that is not matched in the template renders an empty string into a live
-// Application - a namespace of "" would deploy the service to the wrong
-// place, or fail the sync, with nothing in this repo to catch it.
+// The homelab ApplicationSet reads these JSON keys by name.
 func TestAppEntryCarriesTheGeneratorsParameters(t *testing.T) {
 	c := base()
 	c.Team = "me-myself-and-i"
-	c.Namespace = "elsewhere" // deliberately not the service name
+	c.Namespace = "elsewhere" // exercise a namespace override
 	out := mustAll(t, mustConfig(t, c))
 
 	var body string
@@ -517,16 +456,12 @@ func TestAppEntryCarriesTheGeneratorsParameters(t *testing.T) {
 			t.Errorf("%s[%q] = %q, want %q", AppEntryFile, k, got[k], want)
 		}
 	}
-	// The template appends :latest, so a tag here would produce
-	// "repo:latest:latest" and an image that does not exist.
+	// The ApplicationSet appends :latest.
 	if strings.Contains(got["image"], ":") {
 		t.Errorf("image %q carries a tag; the template appends :latest", got["image"])
 	}
 }
 
-// A service can be mounted under a prefix so several share one hostname.
-// The prefix is stripped before the request reaches the service, which is
-// what lets the service keep its own unprefixed routes.
 func TestIngressPathMountsTheServiceUnderAPrefix(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{
@@ -542,14 +477,11 @@ func TestIngressPathMountsTheServiceUnderAPrefix(t *testing.T) {
 	if body == "" {
 		t.Fatal("no ingress rendered")
 	}
-	// The trailing (/|$) is what stops /apifoo matching a service mounted
-	// on /api - the reason this is a regex rather than "/api(.*)".
+	// The path boundary keeps /apifoo from matching /api.
 	if !strings.Contains(body, "path: /api(/|$)(.*)") {
 		t.Errorf("rule path does not guard the prefix boundary:\n%s", body)
 	}
-	// rewrite-target without use-regex silently does nothing, and the
-	// capture group without rewrite-target routes the prefix through to
-	// the service. Both are needed or neither works.
+	// The rewrite uses the regex's second capture group.
 	for _, want := range []string{
 		`nginx.ingress.kubernetes.io/use-regex: "true"`,
 		"nginx.ingress.kubernetes.io/rewrite-target: /$2",
@@ -561,9 +493,6 @@ func TestIngressPathMountsTheServiceUnderAPrefix(t *testing.T) {
 	}
 }
 
-// The ordinary case stays a plain prefix match. A regex path and a
-// rewrite on every service would be a behaviour change for all of them
-// to serve one that wanted a prefix.
 func TestIngressWithoutAPathIsAPlainPrefix(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{Hosts: config.IngressHosts("svc.example.com")}
@@ -581,11 +510,8 @@ func TestIngressWithoutAPathIsAPlainPrefix(t *testing.T) {
 	}
 }
 
-// argocd.json tells the ApplicationSet where to fetch a service's
-// manifests. Argo needs the directory holding kustomization.yaml, which
-// is deploy/<name>/ - pointing it at deploy/ finds no kustomization and
-// syncs the app as a plain directory, which silently skips image
-// automation.
+// Argo CD needs the directory containing kustomization.yaml, one level below
+// deploy/.
 func TestAppEntryPointsAtTheManifestDirectory(t *testing.T) {
 	c := base()
 	src := Source{RepoURL: "https://github.com/o/mono", Path: "services/svc/deploy"}
@@ -608,9 +534,6 @@ func TestAppEntryPointsAtTheManifestDirectory(t *testing.T) {
 	}
 }
 
-// A service that is not in a repo yet renders no source rather than a
-// wrong one: the generator skips an entry with no repoURL, where a bare
-// path would point Argo at some other repository's root.
 func TestAppEntryOmitsAnUnknownSource(t *testing.T) {
 	var body string
 	for _, o := range mustAll(t, mustConfig(t, base())) {
@@ -634,11 +557,7 @@ func mustAllSrc(t *testing.T, c *config.Config, src Source) []Output {
 	return outs
 }
 
-// A hand-written manifest is copied verbatim and listed as a resource.
-//
-// Verbatim matters: the author wrote a CRD this tool has never heard of,
-// and any reformatting would be this tool having an opinion about a
-// shape it does not understand.
+// A user-supplied custom resource must survive the copy byte for byte.
 func TestManifestsAreCopiedAndListed(t *testing.T) {
 	const db = `apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -670,7 +589,6 @@ spec:
 		t.Errorf("db.yaml was not copied verbatim:\ngot:\n%s\nwant:\n%s", got, db)
 	}
 
-	// In kustomization.yaml, or Argo never applies it.
 	for _, o := range outs {
 		if o.Path != "kustomization.yaml" {
 			continue
@@ -683,11 +601,7 @@ spec:
 	t.Error("no kustomization.yaml rendered")
 }
 
-// A file that is not a Kubernetes manifest has to fail the render.
-//
-// Argo applies everything under resources:, so a stray non-manifest does
-// not fail alone - it fails the SYNC, taking the Deployment and Service
-// with it. Failing here turns a cluster-wide outage into a build error.
+// One malformed resource can prevent Kustomize from building the service.
 func TestManifestsMustBeKubernetes(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
 		{"no apiVersion or kind", "just: some values\nnested:\n  a: 1\n"},
@@ -711,9 +625,7 @@ func TestManifestsMustBeKubernetes(t *testing.T) {
 	}
 }
 
-// A manifest named in config but absent from the Source is an error, not
-// a silent omission: rendering without it drops the resource from
-// kustomization.yaml, and Argo prunes what is no longer listed.
+// Skipping an unread file could let Argo CD prune its resources.
 func TestMissingManifestIsAnError(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "pokedex"
@@ -728,17 +640,8 @@ func TestMissingManifestIsAnError(t *testing.T) {
 	}
 }
 
-// Files names exactly what All renders, and renders nothing to do it.
-//
-// init needs the deploy plane's inventory so `--overwrite` can validate
-// a filename. It used to get that by calling All with a zero Source,
-// which has no git remote and no manifest contents - so it wrote an
-// argocd.json missing repoURL and manifestPath, and failed outright on
-// any config carrying manifests:.
-//
-// Compared as sets against a real render: if the two ever disagree,
-// --overwrite either refuses a file that exists or accepts one that
-// does not.
+// Init validates --overwrite against Files. Compare it with the paths All
+// produces so a valid override target cannot disappear from the list.
 func TestFilesNamesWhatAllRenders(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -793,10 +696,6 @@ func TestFilesNamesWhatAllRenders(t *testing.T) {
 	}
 }
 
-// Files must not need a Source, because its caller has no git remote.
-//
-// The whole reason it exists: asking "what files are there" used to
-// require the inputs for "produce the files", which init cannot supply.
 func TestFilesNeedsNoSource(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "svc"
@@ -804,7 +703,7 @@ func TestFilesNeedsNoSource(t *testing.T) {
 	c.Runtime = "go"
 	c.Port = 8080
 	c.Image.Repository = "ghcr.io/example/svc"
-	c.Manifests = []string{"db.yaml"} // would make All fail with no Source
+	c.Manifests = []string{"db.yaml"} // All would need the file contents
 
 	got := Files(&c)
 	if len(got) == 0 {
@@ -827,19 +726,8 @@ func TestFilesNeedsNoSource(t *testing.T) {
 	}
 }
 
-// A manifest sharing a generated file's name is no longer a collision.
-//
-// They used to share one namespace with no arbitration. A hand-written
-// service.yaml was appended after the generated Service, so it replaced
-// it on disk and appeared twice in resources: - kustomize refused the
-// directory, and under prune: true Argo deletes the live Service. A
-// hand-written argocd.json was excluded from resources: by design AND
-// overwritten, so the resource existed nowhere while render, check and
-// kustomize all reported success.
-//
-// Hand-written manifests render under manifests/ now, so the two
-// namespaces are different directories and the collision cannot be
-// expressed. This asserts that rather than asserting an error.
+// A user-supplied service.yaml used to overwrite the generated Service. Its
+// copy belongs in manifests/ even if both files have the same name.
 func TestManifestsCannotShadowGeneratedFiles(t *testing.T) {
 	const doc = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"
 	for _, name := range []string{"service.yaml", "deployment.yaml", "kustomization.yaml"} {
@@ -857,8 +745,6 @@ func TestManifestsCannotShadowGeneratedFiles(t *testing.T) {
 				t.Fatalf("All: %v", err)
 			}
 
-			// The generated file keeps its own body at the deploy root,
-			// and the hand-written one lands under manifests/.
 			var atRoot, nested string
 			for _, o := range outs {
 				switch o.Path {
@@ -878,8 +764,6 @@ func TestManifestsCannotShadowGeneratedFiles(t *testing.T) {
 	}
 }
 
-// The same file listed twice renders twice into resources:, which
-// kustomize rejects as a duplicate id.
 func TestManifestsRejectDuplicates(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "svc"
@@ -897,15 +781,9 @@ func TestManifestsRejectDuplicates(t *testing.T) {
 	}
 }
 
-// Every document in a multi-document file has to be validated, whatever
-// the file's line endings.
-//
-// validManifest used to split on the literal "\n---\n". CRLF makes the
-// separator "---\r" and a trailing space makes it "--- ", so the split
-// never fired - and yaml.Unmarshal then decodes only the FIRST document
-// of a stream and returns nil. Everything after it went unchecked, so a
-// file edited on Windows passed render and check, and kustomize refused
-// the whole directory.
+// A split on "\n---\n" missed separators with CRLF or trailing whitespace.
+// yaml.Unmarshal then checked the first document and skipped the malformed
+// second one.
 func TestValidManifestSeesEveryDocument(t *testing.T) {
 	const good = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: ok\n"
 	const bad = "this is: not a manifest\n"
@@ -924,21 +802,12 @@ func TestValidManifestSeesEveryDocument(t *testing.T) {
 		})
 	}
 
-	// And a genuinely valid multi-document file still passes.
 	both := good + "\n---\n" + "apiVersion: v1\nkind: Secret\nmetadata:\n  name: s\n"
 	if err := validManifest("db.yaml", both); err != nil {
 		t.Errorf("a valid two-document manifest was rejected: %v", err)
 	}
 }
 
-// public is a property of a HOST, not of the whole Ingress.
-//
-// It used to be all-or-nothing, so a service with a LAN name and a WAN
-// name had to put both on one controller: exposing
-// pokemon.chrisscotmartin.com would have dragged
-// pokemon.home.chrisscotmartin.com onto the public controller with it -
-// a name resolving to 192.168.50.225, served by the controller facing
-// the internet.
 func TestPublicIsPerHost(t *testing.T) {
 	yes := true
 	c := config.Defaults()
@@ -963,9 +832,8 @@ func TestPublicIsPerHost(t *testing.T) {
 		}
 	}
 
-	// The LAN host must NOT be on the public controller. Checked by
-	// splitting the documents, because both class names appear in one
-	// file and a Contains over the whole thing proves nothing.
+	// Check hosts within each document. Both controller names appear in
+	// the same file.
 	for _, doc := range strings.Split(body, "\n---\n") {
 		public := strings.Contains(doc, "ingressClassName: public")
 		if public && strings.Contains(doc, "svc.home.example.com") {
@@ -977,16 +845,7 @@ func TestPublicIsPerHost(t *testing.T) {
 	}
 }
 
-// A public Ingress is always named -public, even when it is the only
-// one.
-//
-// The name is how you tell what an Ingress is without reading its spec.
-// An Ingress called "ntfy" sitting on the public controller reads as
-// internal at a glance, which is the wrong way for that mistake to go.
-//
-// The cost is a one-time rename for services already public via
-// ingress.public: Argo deletes the old object and creates the new one,
-// dropping the route briefly. Paid once.
+// A service with one public host still needs the -public suffix.
 func TestPublicIngressIsAlwaysNamedPublic(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "svc"
@@ -1013,13 +872,8 @@ func TestPublicIngressIsAlwaysNamedPublic(t *testing.T) {
 	}
 }
 
-// Two Ingresses must not claim the same TLS secret.
-//
-// The secret was named after the SERVICE, so a service with a LAN host
-// and a public one rendered two Ingresses pointing at one secret for
-// different host sets. cert-manager would issue for one, overwrite the
-// other's certificate, and keep going - a renewal loop that presents
-// the wrong certificate half the time.
+// Sharing a Secret across host sets can make cert-manager overwrite one
+// certificate while issuing the other.
 func TestEachIngressGetsItsOwnTLSSecret(t *testing.T) {
 	yes := true
 	c := config.Defaults()
@@ -1060,17 +914,8 @@ func TestEachIngressGetsItsOwnTLSSecret(t *testing.T) {
 	}
 }
 
-// Scrape annotations have to land on the POD template's metadata, where
-// Alloy looks for them - not merely somewhere in the file.
-//
-// This is a structural assertion rather than a string match on purpose.
-// The CronJob rendered its annotations at an indent that made them a
-// sibling of `metadata:` instead of a child, so the block was present in
-// the YAML, the manifest applied cleanly, and Kubernetes dropped the
-// annotations as an unknown field on PodSpec. Every cronjob with
-// metrics: true was invisible to Alloy, and nothing said so. A
-// substring check for "k8s.grafana.com/scrape" passes on the broken
-// output.
+// Check the parsed pod template. A previous indentation error left the scrape
+// keys beside metadata, where a text search found them but Alloy could not.
 func TestScrapeAnnotationsLandOnThePodTemplate(t *testing.T) {
 	for _, tc := range []struct {
 		kind string
@@ -1115,9 +960,8 @@ func TestScrapeAnnotationsLandOnThePodTemplate(t *testing.T) {
 	}
 }
 
-// Left unset, Kubernetes defaults a :latest image to Always, so every
-// start - including every wake from zero - goes to the registry for an
-// image the digest pin makes safe to reuse from the node's cache.
+// With a digest pin, the node can reuse a cached image without contacting the
+// registry.
 func TestContainersPullOnlyWhenTheImageIsMissing(t *testing.T) {
 	for _, tc := range []struct {
 		kind string
@@ -1153,8 +997,7 @@ func TestContainersPullOnlyWhenTheImageIsMissing(t *testing.T) {
 	}
 }
 
-// podTemplate digs out spec.template (Deployment) or
-// spec.jobTemplate.spec.template (CronJob).
+// podTemplate finds the pod template in a Deployment or CronJob.
 func podTemplate(t *testing.T, doc map[string]any, kind string) map[string]any {
 	t.Helper()
 	spec, _ := doc["spec"].(map[string]any)
@@ -1169,10 +1012,7 @@ func podTemplate(t *testing.T, doc map[string]any, kind string) map[string]any {
 	return tmpl
 }
 
-// Pod labels have to be on the pod, not only on the workload. Loki and
-// the Grafana dashboards select on app and team, and a CronJob's pods
-// carried neither - so a cronjob's logs were unqueryable by the labels
-// every other workload here is found with.
+// Loki and the Grafana dashboards use the app and team labels on the pod.
 func TestCronJobPodsCarryAppAndTeamLabels(t *testing.T) {
 	c := base()
 	c.Kind = config.KindCronJob
@@ -1195,8 +1035,6 @@ func TestCronJobPodsCarryAppAndTeamLabels(t *testing.T) {
 	}
 }
 
-// A port is a thing a server listens on. A cronjob has none, and
-// PORT="0" is not a default - it is a wrong value dressed as one.
 func TestCronJobGetsNoPortEnvVar(t *testing.T) {
 	c := base()
 	c.Kind = config.KindCronJob
@@ -1213,8 +1051,7 @@ func TestCronJobGetsNoPortEnvVar(t *testing.T) {
 		t.Errorf("a cronjob was given a PORT:\n%s", body)
 	}
 
-	// And `env:` with nothing under it parses as null rather than as an
-	// empty list - a key that says nothing.
+	// A bare env key would decode as null.
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatalf("parsing cronjob.yaml: %v", err)
@@ -1230,7 +1067,6 @@ func TestCronJobGetsNoPortEnvVar(t *testing.T) {
 	}
 }
 
-// A cronjob that does declare env vars still gets them.
 func TestCronJobKeepsItsOwnEnvVars(t *testing.T) {
 	c := base()
 	c.Kind = config.KindCronJob
@@ -1249,9 +1085,6 @@ func TestCronJobKeepsItsOwnEnvVars(t *testing.T) {
 	}
 }
 
-// The client floor reaches the pod as MIN_VERSION, so raising it is a
-// config edit and a restart rather than a rebuild. That matters because
-// the floor is raised in response to a client actively causing harm.
 func TestMinVersionReachesThePodAsAnEnvVar(t *testing.T) {
 	c := base()
 	c.MinVersion = "v0.3.0"
@@ -1267,8 +1100,7 @@ func TestMinVersionReachesThePodAsAnEnvVar(t *testing.T) {
 	}
 }
 
-// A floor every real client clears is a line that says nothing. Absent
-// and explicitly-inert both render nothing.
+// An omitted minimum and the explicit default both leave MIN_VERSION unset.
 func TestAnInertFloorIsNotWrittenToTheManifest(t *testing.T) {
 	for _, v := range []string{"", config.DefaultMinVersion} {
 		c := base()
@@ -1286,11 +1118,7 @@ func TestAnInertFloorIsNotWrittenToTheManifest(t *testing.T) {
 	}
 }
 
-// A rate limit belongs to the host that asked for it, and to no other.
-//
-// The usual shape is a LAN name and a public one: the public one is
-// where abuse arrives, and the LAN one is where a battle board polls
-// every second and must not be throttled for it.
+// A public host can have a limit while the LAN host stays unrestricted.
 func TestRateLimitAppliesToTheHostThatAsksForIt(t *testing.T) {
 	yes := true
 	c := base()
@@ -1328,9 +1156,8 @@ func TestRateLimitAppliesToTheHostThatAsksForIt(t *testing.T) {
 	}
 }
 
-// Two hosts wanting different limits cannot share an Ingress: the limit
-// is an annotation, annotations are per Ingress, and one of the two
-// would silently get the other's. They go on separate documents.
+// The limit applies to the whole Ingress, so different rates require separate
+// documents.
 func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 	yes := true
 	c := base()
@@ -1354,10 +1181,8 @@ func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 		}
 	}
 
-	// Two documents are not two objects if they share a name: kubectl
-	// keeps the last and the other is silently discarded, and
-	// cert-manager reissues one certificate over the other forever.
-	// Counting documents passed while both were called svc-public.
+	// Counting documents missed a collision when both Ingresses used the
+	// name svc-public.
 	seen := map[string]bool{}
 	for _, m := range regexp.MustCompile(`(?m)^  name: (.+)$`).FindAllStringSubmatch(doc, -1) {
 		n := strings.TrimSpace(m[1])
@@ -1366,7 +1191,7 @@ func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 		}
 		seen[n] = true
 	}
-	// Same for the certificates they ask cert-manager for.
+	// The TLS Secrets need distinct names too.
 	certs := map[string]bool{}
 	for _, m := range regexp.MustCompile(`secretName: (\S+)`).FindAllStringSubmatch(doc, -1) {
 		if certs[m[1]] {
@@ -1376,7 +1201,6 @@ func TestHostsWithDifferentLimitsGetSeparateIngresses(t *testing.T) {
 	}
 }
 
-// No limit, no annotation - the default is unthrottled.
 func TestNoRateLimitRendersNoAnnotation(t *testing.T) {
 	c := base()
 	c.Ingress = &config.Ingress{Hosts: config.IngressHosts("h.example.com")}

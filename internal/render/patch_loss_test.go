@@ -5,14 +5,8 @@ import (
 	"testing"
 )
 
-// The patch that took pokedex down. It means "add DATABASE_URL", and
-// because a patched list replaces rather than merges, it deletes every
-// other field on the container.
-//
-// Before this guard, render succeeded and Argo refused the sync for 25
-// minutes with "spec.template.spec.containers[0].image: Required
-// value" - a message that names the symptom, arrives after the change
-// is merged, and says nothing about the patch that caused it.
+// This patch reproduced the pokedex sync failure. Adding DATABASE_URL under
+// containers replaced the list and removed the generated image.
 const outagePatch = `spec:
   template:
     spec:
@@ -35,8 +29,8 @@ func TestPatchThatStripsTheContainerIsRefused(t *testing.T) {
 		t.Fatal("render succeeded; the patch silently removed the container's image")
 	}
 
-	// The message has to name what was lost and what to do instead.
-	// The Kubernetes error names neither.
+	// Name the missing field and point to the env setting that avoids
+	// replacing containers.
 	for _, want := range []string{"image", "removed", "env:"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not mention %q:\n%s", want, err)
@@ -44,8 +38,6 @@ func TestPatchThatStripsTheContainerIsRefused(t *testing.T) {
 	}
 }
 
-// The guard must not make `patches:` useless for what it is actually
-// for. A patch that only touches maps merges as it always did.
 func TestPatchThatAddsAnAnnotationIsFine(t *testing.T) {
 	c := mustConfig(t, base())
 	c.Patches = map[string]string{"Deployment": `spec:
@@ -59,14 +51,13 @@ func TestPatchThatAddsAnAnnotationIsFine(t *testing.T) {
 	if !strings.Contains(body, "example.com/owner") {
 		t.Errorf("the annotation did not land:\n%s", body)
 	}
-	// And the container is still whole.
 	if !strings.Contains(body, "image:") {
 		t.Error("an annotation patch removed the image")
 	}
 }
 
-// A patch that restates the container is allowed: it loses nothing, so
-// the author has already done the work the guard asks for.
+// The guard checks for missing top-level fields. A patch may still change
+// nested values.
 func TestPatchThatRestatesTheContainerIsAllowed(t *testing.T) {
 	whole := findOutput(t, mustConfig(t, base()), "deployment.yaml")
 	if !strings.Contains(whole, "image:") {
@@ -108,9 +99,7 @@ func TestPatchThatRestatesTheContainerIsAllowed(t *testing.T) {
 	}
 }
 
-// A CronJob buries its pod template one level deeper. The guard has to
-// find the container there too, or the shape with no readiness probe
-// is the one that can still be silently stripped.
+// CronJobs nest the pod template under jobTemplate.spec.
 func TestGuardCoversCronJobs(t *testing.T) {
 	c := base()
 	c.Kind = "cronjob"

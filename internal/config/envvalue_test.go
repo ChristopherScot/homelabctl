@@ -7,8 +7,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The reason the dual form exists: every config written before
-// secretKeyRef must decode exactly as it always did.
 func TestEnvValueDecodesBareScalar(t *testing.T) {
 	var got map[string]EnvValue
 	const src = "LOG_LEVEL: debug\nPORT: \"3000\"\n"
@@ -44,9 +42,6 @@ func TestEnvValueDecodesSecretKeyRef(t *testing.T) {
 	}
 }
 
-// A half-written reference should fail at load, naming the file,
-// rather than rendering a manifest that applies cleanly and leaves the
-// pod in CreateContainerConfigError.
 func TestEnvValueRejectsIncompleteRef(t *testing.T) {
 	for name, src := range map[string]string{
 		"no key":      "X:\n  secretKeyRef:\n    name: a\n",
@@ -60,8 +55,6 @@ func TestEnvValueRejectsIncompleteRef(t *testing.T) {
 			if err == nil {
 				t.Fatalf("decoded without error, want a failure")
 			}
-			// The message has to say what the shape should be; a
-			// reader hits this while writing YAML, not Go.
 			if !strings.Contains(err.Error(), "secretKeyRef") {
 				t.Errorf("error %q does not mention secretKeyRef", err)
 			}
@@ -69,12 +62,8 @@ func TestEnvValueRejectsIncompleteRef(t *testing.T) {
 	}
 }
 
-// Round-trip: a config that is loaded and written back must not change
-// shape. The asymmetry this guards against is the one SecretKey's
-// comment describes - it stays silent until something re-marshals, and
-// then fails on a file nobody edited.
 func TestEnvValueRoundTrips(t *testing.T) {
-	// name before key, matching the struct and Kubernetes' own docs.
+	// Use struct field order for the exact YAML comparison.
 	const src = "DATABASE_URL:\n    secretKeyRef:\n        name: pokedex-db-app\n        key: uri\nLOG_LEVEL: debug\n"
 
 	var decoded map[string]EnvValue

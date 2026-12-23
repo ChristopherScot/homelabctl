@@ -6,10 +6,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// A go-mobile app tests its screens by rendering them headlessly through
-// gioui.org/gpu/headless. The runner has no display, so Mesa's EGL can
-// initialise only on its surfaceless platform; without it those tests
-// get no GPU, and CI passes screens that were never drawn.
+// Gio's headless renderer uses Mesa EGL on the CI runner. Set EGL_PLATFORM on
+// the test step so it can draw without a display.
 func TestGoMobileCIGivesHeadlessRenderingAGPU(t *testing.T) {
 	const name = "go-mobile"
 	r, err := Get(name)

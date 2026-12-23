@@ -10,10 +10,6 @@ import (
 	"testing"
 )
 
-// There is deliberately no default address. A guess would write a role
-// into whichever Vault answered, and the failure would look like
-// success - the role would exist somewhere, just not where the cluster
-// authenticates against.
 func TestNewRequiresAnExplicitAddress(t *testing.T) {
 	t.Setenv("VAULT_ADDR", "")
 	if _, err := New("token"); !errors.Is(err, ErrNoAddress) {
@@ -28,12 +24,6 @@ func TestNewAcceptsAnAddress(t *testing.T) {
 	}
 }
 
-// A 404 from Vault must be an ErrNotFound a caller can check, while a
-// transport failure must not be - that is the distinction a shell exit
-// status could not make, and the reason this package exists.
-//
-// Against a real server rather than comparing two sentinels to each
-// other, which would only test the Go runtime.
 func TestNotFoundComesFromA404(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/missing") {
@@ -59,9 +49,8 @@ func TestNotFoundComesFromA404(t *testing.T) {
 		t.Errorf("ReadRole on a 404 = %v, want ErrNotFound", err)
 	}
 
-	// The round trip the drift check depends on: what WriteRole sends
-	// must be what ReadRole returns. TTL is the one that used to differ -
-	// "1h" out, 3600 back.
+	// Vault returns token_ttl in seconds, even for roles written with a
+	// duration string.
 	got, err := c.ReadRole(context.Background(), "svc")
 	if err != nil {
 		t.Fatalf("ReadRole: %v", err)
@@ -73,7 +62,6 @@ func TestNotFoundComesFromA404(t *testing.T) {
 	}
 }
 
-// An unreachable Vault must NOT look like a missing role.
 func TestUnreachableIsNotNotFound(t *testing.T) {
 	t.Setenv("VAULT_ADDR", "http://127.0.0.1:1")
 	c, err := New("t")
@@ -89,9 +77,6 @@ func TestUnreachableIsNotNotFound(t *testing.T) {
 	}
 }
 
-// Silently yielding nil made "binds no namespaces" indistinguishable
-// from "Vault sent something unexpected" - a drift check built on that
-// would report a role as unbound, which is the unsafe direction.
 func TestStrsRejectsAnUnexpectedShape(t *testing.T) {
 	got, err := strs([]any{"a", "b"})
 	if err != nil || len(got) != 2 {

@@ -9,11 +9,9 @@ import (
 	"testing"
 )
 
-// api.NewClient is ogen's constructor: http.DefaultClient, no timeout,
-// no retries. api.New installs all of it. Three of three consumers
-// called the wrong one (#28), so every Go runtime's `make test` greps
-// for it outside _test.go - and this runs that Makefile rather than
-// reading it, with `go` stubbed out so only the grep can fail.
+// Calling ogen's api.NewClient bypasses the timeouts and retries in api.New
+// (issue #28). Run each Go scaffold's Makefile with a stub Go command to
+// isolate the grep check.
 func TestGoMakefileTestRefusesOgensConstructor(t *testing.T) {
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skipf("make unavailable: %v", err)
@@ -22,8 +20,6 @@ func TestGoMakefileTestRefusesOgensConstructor(t *testing.T) {
 	checked := 0
 	for _, name := range Names() {
 		makefile := renderedMakefile(t, name)
-		// A runtime whose Makefile does not run the Go toolchain has
-		// no Go callers to guard.
 		if !strings.Contains(makefile, "go test") {
 			continue
 		}
@@ -32,9 +28,7 @@ func TestGoMakefileTestRefusesOgensConstructor(t *testing.T) {
 			dir := t.TempDir()
 			writeFile(t, filepath.Join(dir, "Makefile"), makefile)
 
-			// Generated code is where NewClient is defined, so a
-			// mention there is not a caller's mistake. Nor is another
-			// package whose name merely ends in "api".
+			// Allow generated code and calls in packages named otherapi.
 			writeFile(t, filepath.Join(dir, "api", "oas_client_gen.go"), `package api
 
 // Prefer api.NewClient(serverURL) over NewClient.
@@ -59,8 +53,8 @@ func main() { c, _ := api.NewClient(url) }
 			if err == nil {
 				t.Fatalf("make test passed a call to api.NewClient:\n%s", out)
 			}
-			// grep's own match line names the file; only the
-			// Makefile's message names the fix.
+			// grep prints the location. The Makefile must also suggest
+			// the fix.
 			if !strings.Contains(out, "main.go") {
 				t.Errorf("the failure does not name the offending file:\n%s", out)
 			}
@@ -68,12 +62,9 @@ func main() { c, _ := api.NewClient(url) }
 				t.Errorf("the failure does not say to call api.New:\n%s", out)
 			}
 
-			// A test calling the bare constructor is deliberate: it
-			// wants no retries and no breaker against an httptest
-			// server. The guard exempts _test.go, so the offending
-			// main.go must be the only reason the run above failed -
-			// put the same call in a test file and the run goes green
-			// again.
+			// Tests can bypass retries and circuit breaking against an
+			// httptest server. Move the call to a test file and check
+			// that make test passes.
 			writeFile(t, filepath.Join(dir, "main.go"), `package main
 
 func main() {}
@@ -86,8 +77,8 @@ func TestIt(t *testing.T) { c, _ := api.NewClient(srv.URL) }
 				t.Fatalf("make test refused api.NewClient in a _test.go file:\n%s", out)
 			}
 
-			// The exemption is for the suffix, not the substring: a
-			// file merely containing "test" in its name still ships.
+			// testhelpers.go still ships despite its name. The test
+			// exemption uses the _test.go suffix.
 			writeFile(t, filepath.Join(dir, "testhelpers.go"), `package main
 
 func helper() { c, _ := api.NewClient(url) }
@@ -103,9 +94,8 @@ func helper() { c, _ := api.NewClient(url) }
 				t.Fatal(err)
 			}
 
-			// A grep that could not run found nothing, which is not
-			// the same as finding no call. That has to fail too, and
-			// say so, or a grep without --exclude-dir passes everything.
+			// A grep error must fail the build. Exit status 1 means no
+			// matches.
 			out, err = makeTest(t, dir, map[string]string{"grep": "exit 2"})
 			if err == nil {
 				t.Fatalf("make test passed although grep could not run:\n%s", out)
@@ -120,7 +110,6 @@ func helper() { c, _ := api.NewClient(url) }
 	}
 }
 
-// renderedMakefile is the Makefile a runtime scaffolds.
 func renderedMakefile(t *testing.T, name string) string {
 	t.Helper()
 	r, err := Get(name)
@@ -136,10 +125,8 @@ func renderedMakefile(t *testing.T, name string) string {
 	return ""
 }
 
-// makeTest runs `make test` in dir. `go` is stubbed to succeed, so the
-// Makefile's own checks are the only thing that can fail; stubs adds
-// or replaces commands, each a shell body, for the cases where one of
-// those checks' tools misbehaves.
+// makeTest runs make test in dir with a stub Go command that succeeds. The
+// stubs map supplies shell bodies to override or add commands.
 func makeTest(t *testing.T, dir string, stubs map[string]string) (string, error) {
 	t.Helper()
 	bin := t.TempDir()
@@ -152,14 +139,12 @@ func makeTest(t *testing.T, dir string, stubs map[string]string) (string, error)
 	}
 	cmd := exec.Command("make", "test")
 	cmd.Dir = dir
-	// A second PATH after the inherited one: os/exec keeps the last.
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-// writeFile writes body to path, creating any missing parent
-// directories.
+// writeFile creates missing parent directories before writing body.
 func writeFile(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
