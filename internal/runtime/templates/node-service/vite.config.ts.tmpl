@@ -4,11 +4,6 @@
 import { defineConfig } from 'vite'
 
 export default defineConfig({
-  // Resolve a linked client's imports from its path in the service's
-  // node_modules so it can find dependencies installed here.
-  resolve: {
-    preserveSymlinks: true,
-  },
   build: {
     ssr: true,
     // Target Node.js 22 syntax. The runtime image uses Node.js 24.
