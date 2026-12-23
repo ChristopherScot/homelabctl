@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// A render flag once let --dry-run --register exit successfully without
-// attempting registration. Keep register a separate command.
 func TestRenderHasNoRegisterFlag(t *testing.T) {
 	if f := renderCmd().Flags().Lookup("register"); f != nil {
 		t.Error("render has --register again; --dry-run --register silently does nothing")
@@ -17,9 +15,7 @@ func TestRenderHasNoRegisterFlag(t *testing.T) {
 	}
 }
 
-// Check the guard before the call that builds argocd.json.
 func TestRegisterRefusesWithoutARemote(t *testing.T) {
-	// Ignore mentions of an old implementation in comments.
 	body := codeOnly(readFileForTest(t, "cmd_register.go"))
 	if strings.Contains(body, `strings.Contains(entry`) {
 		t.Error("the repoURL guard is matching rendered JSON again")
@@ -43,8 +39,8 @@ func readFileForTest(t *testing.T, name string) string {
 	return string(b)
 }
 
-// codeOnly strips everything after the first // on each line. It also cuts
-// through string literals, so use it only for simple source checks.
+// codeOnly also cuts through string literals. Use it only for simple source
+// checks.
 func codeOnly(src string) string {
 	var b strings.Builder
 	for _, line := range strings.Split(src, "\n") {

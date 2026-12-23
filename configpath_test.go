@@ -9,7 +9,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// Run from api/internal to exercise more than one parent directory.
 func TestFindConfigWalksUp(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, configName), []byte("name: svc\n"), 0o644); err != nil {
@@ -38,7 +37,6 @@ func TestFindConfigWalksUp(t *testing.T) {
 	}
 }
 
-// An unrelated config.yaml above the checkout must stay out of the search.
 func TestFindConfigStopsAtTheRepoRoot(t *testing.T) {
 	outer := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outer, configName), []byte("name: wrong\n"), 0o644); err != nil {
@@ -117,8 +115,6 @@ func TestFindConfigPicksTheNearestServiceInAMonorepo(t *testing.T) {
 		}
 	}
 
-	// This repository has no service at its root. Searching downwards
-	// could select either sibling.
 	if err := os.Chdir(repo); err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +123,6 @@ func TestFindConfigPicksTheNearestServiceInAMonorepo(t *testing.T) {
 	}
 }
 
-// Init needs the monorepo root even when called from services/alpha/api.
-// Checking the current directory name used to create a nested checkout.
 func TestRepoRootIsFoundFromAnySubdirectory(t *testing.T) {
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
@@ -166,8 +160,6 @@ func TestRepoRootIsEmptyOutsideARepository(t *testing.T) {
 	}
 }
 
-// Use the same deploy/<name>/ layout at the repository root and in
-// services/<name>/.
 func TestDeployDirIsOnePlace(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "svc"
@@ -185,8 +177,6 @@ func TestDeployDirIsOnePlace(t *testing.T) {
 	}
 }
 
-// Keep the default path in DeployDirName so the commands agree on where to
-// find the manifests.
 func TestDeployLayoutIsNotRespelled(t *testing.T) {
 	for _, f := range []string{
 		"cmd_render.go", "cmd_diff.go", "cmd_init.go", "cmd_check.go", "cmd_status.go",

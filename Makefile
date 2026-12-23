@@ -1,5 +1,4 @@
-# Run make to list the available targets. Put extra targets in Makefile.local.
-# Define help-local there to include them in the list.
+# Define help-local in Makefile.local to list custom targets in make help.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -16,12 +15,10 @@ ifneq (,$(wildcard Makefile.local))
 	@$(MAKE) --no-print-directory help-local 2>/dev/null || true
 endif
 
-# Build the main package so make run and ./homelabctl use the same entry point.
 .PHONY: build
 build:
 	go build -o homelabctl .
 
-# CI uses this target too. Keep the race detector on for local runs.
 .PHONY: test
 test:
 	go mod tidy -diff

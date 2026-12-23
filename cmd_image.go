@@ -9,11 +9,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// imageCmd prints image.repository as configured. Reading the same field as
-// render keeps CI and the manifests in sync when a repository is renamed.
-//
-//   - id: image
-//     run: echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
 func imageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "image",
@@ -36,7 +31,7 @@ func runImage(w io.Writer, cfgPath string) error {
 	if err != nil {
 		return err
 	}
-	// Keep stdout empty when there is no repository to print.
+	// CI treats all of stdout as the image name.
 	if c.Image.Repository == "" {
 		return fmt.Errorf("image.repository is not set in %s, so there is no image to publish", cfgPath)
 	}

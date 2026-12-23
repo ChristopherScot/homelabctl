@@ -11,11 +11,10 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/render"
 )
 
-// renderOpts holds the config path and render flags.
 type renderOpts struct {
 	cfgPath string
 
-	out string // output base directory
+	out string
 
 	dryRun bool
 	force  bool
@@ -41,8 +40,6 @@ func renderCmd() *cobra.Command {
 			return runRender(o)
 		},
 	}
-	// An empty --out lets runRender resolve deploy/ relative to the
-	// config, even when invoked from a subdirectory.
 	cmd.Flags().StringVar(&o.out, "out", "", "directory to write manifests into (default: deploy/ beside config.yaml)")
 	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "load the config and run preflight without rendering files")
 	cmd.Flags().BoolVar(&o.force, "force", false, "continue despite blocking preflight findings")
@@ -59,9 +56,8 @@ func runRender(o renderOpts) error {
 		return fmt.Errorf("image.repository is required to render")
 	}
 
-	// Check the live Deployment before overwriting the local files. An
-	// omitted environment variable or a renamed ServiceAccount can break
-	// the next rollout.
+	// Compare with the live Deployment before overwriting files. A lost env
+	// var or a renamed ServiceAccount can break the rollout.
 	findings, err := preflight(c)
 	switch {
 	case err != nil:
@@ -80,8 +76,6 @@ func runRender(o renderOpts) error {
 		return nil
 	}
 
-	// A dry run stops before reading extra files or validating the
-	// rendered output.
 	src, err := withServiceFiles(gitSource(o.cfgPath), c, o.cfgPath)
 	if err != nil {
 		return err
@@ -90,8 +84,8 @@ func runRender(o renderOpts) error {
 	if err != nil {
 		return err
 	}
-	// --out changes the base directory. Keep the service subdirectory and
-	// the Git-derived path in argocd.json.
+	// --out changes the base directory but preserves the Git path in
+	// argocd.json.
 	dir := deployDir(o.cfgPath, c)
 	if o.out != "" {
 		dir = filepath.Join(o.out, c.Name)
@@ -101,8 +95,6 @@ func runRender(o renderOpts) error {
 	}
 	for _, o := range outs {
 		p := filepath.Join(dir, o.Path)
-		// User manifests and generated files can live in different
-		// subdirectories.
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
@@ -112,8 +104,7 @@ func runRender(o renderOpts) error {
 		fmt.Println("wrote", p)
 	}
 
-	// Refresh the local editor schema from this binary. Even with --out,
-	// config.yaml refers to a schema beside it.
+	// Even with --out, config.yaml points to the schema beside it.
 	if err := config.WriteSchema(filepath.Dir(o.cfgPath)); err != nil {
 		return err
 	}

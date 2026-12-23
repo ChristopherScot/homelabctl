@@ -11,8 +11,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// A Node service with a local waking page and a NetworkPolicy that allows
-// traffic from the KEDA interceptor.
 const sleepyConfig = `name: web
 team: t
 runtime: node-service
@@ -56,8 +54,6 @@ spec:
           port: 3000
 `
 
-// sleepyService enters a temporary service directory and points KUBECONFIG at
-// a missing file to isolate preflight from the local cluster settings.
 func sleepyService(t *testing.T, policy string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -90,8 +86,6 @@ func renderedDocs(t *testing.T, path string) []map[string]any {
 			return docs
 		}
 		if err != nil {
-			// A parse failure can make the replicas check pass without
-			// inspecting a Deployment.
 			t.Fatalf("%s does not parse: %v", path, err)
 		}
 		if d != nil {
@@ -108,8 +102,6 @@ func get(v any, path ...string) any {
 	return v
 }
 
-// KEDA controls the replica count. Both public and LAN requests must reach the
-// interceptor so either can wake the service.
 func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
 	dir := sleepyService(t, policyAdmitting)
 	if err := runRender(renderOpts{cfgPath: "config.yaml"}); err != nil {
@@ -164,8 +156,6 @@ func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
 	}
 }
 
-// Allowing only ingress-nginx would block requests from the interceptor in the
-// keda namespace.
 func TestRenderRefusesAPolicyThatShutsOutTheInterceptor(t *testing.T) {
 	nginxOnly := strings.Replace(policyAdmitting, `        - namespaceSelector:
             matchLabels:
@@ -181,8 +171,8 @@ func TestRenderRefusesAPolicyThatShutsOutTheInterceptor(t *testing.T) {
 	}
 }
 
-// The waking page goes in ConfigMap.data as UTF-8 text. Reject invalid bytes
-// before the YAML encoder can treat them as binary.
+// ConfigMap.data needs UTF-8 text. Reject bad bytes before YAML can encode
+// them as binary.
 func TestRenderRefusesAWakingPageThatIsNotUTF8(t *testing.T) {
 	dir := sleepyService(t, policyAdmitting)
 	latin1 := []byte("<p>Pok\xe9dex wakes up</p>\n")

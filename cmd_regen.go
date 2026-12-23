@@ -17,8 +17,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// regenCmd refreshes files derived from openapi.yml and runs the dependency
-// commands for the service runtime.
 func regenCmd() *cobra.Command {
 	var check bool
 	cmd := &cobra.Command{
@@ -50,8 +48,6 @@ func runRegen(cfgPath string, checkOnly bool) error {
 	}
 	dir := filepath.Dir(cfgPath)
 
-	// A service can opt out even when an older openapi.yml remains on
-	// disk.
 	if !c.Spec {
 		fmt.Println("nothing to regenerate:", c.Name, "is built without a spec (spec: false)")
 		return nil
@@ -73,19 +69,13 @@ func runRegen(cfgPath string, checkOnly bool) error {
 		return err
 	}
 
-	// Render templates with the spec's version and the owner's npm scope.
-	// Restrict template replacements to SpecFiles so handlers and
-	// config.yaml stay intact.
 	params := artifactParams(c, ownerFromModule(dir), "")
 	params.SpecVersion = version
-	// Preserve the full module path. In a monorepo the repository name can
-	// differ from the service name, and npm provenance checks
-	// repository.url.
+	// npm checks repository.url for provenance. Preserve the full module path
+	// and owner spelling from origin.
 	if m := moduleFromGoMod(dir); m != "" {
 		params.Module = m
 	}
-	// Prefer the spelling of the GitHub owner in origin for the provenance
-	// check.
 	if owner := ownerFromRemote(dir); owner != "" {
 		params.Owner = owner
 	}
@@ -100,8 +90,6 @@ func runRegen(cfgPath string, checkOnly bool) error {
 		fmt.Println("  created: openapi.yml (starter spec, review it against your routes)")
 	}
 
-	// A Node service can document handwritten routes. Refresh its lockfile
-	// and leave any old clients alone.
 	if !r.GeneratesClients() {
 		if checkOnly {
 			fmt.Println("openapi.yml declares version", version)
@@ -118,8 +106,7 @@ func runRegen(cfgPath string, checkOnly bool) error {
 	if err != nil {
 		return err
 	}
-	// Use the same comparison for --check and writes. The version strings
-	// alone cannot detect a stale generator directive.
+	// Matching versions alone can hide a stale generator directive.
 	for _, path := range r.SpecFiles() {
 		body, ok := rendered[path]
 		if !ok {
@@ -144,9 +131,6 @@ func runRegen(cfgPath string, checkOnly bool) error {
 
 	if checkOnly {
 		if len(stale) == 0 {
-			// The generator owns the client code. CI runs regen and
-			// checks the Git diff to catch changes that version and
-			// template checks miss.
 			fmt.Println("the files this tool writes are up to date with", version)
 			fmt.Println("  the generated client is checked by `homelabctl regen`, which runs the generator")
 			return nil
@@ -157,11 +141,9 @@ func runRegen(cfgPath string, checkOnly bool) error {
 		return fmt.Errorf("%d file(s) out of date - run `homelabctl regen`", len(stale))
 	}
 
-	// Remove retired Go tests only when they carry the generator header.
-	// Pass nil because we no longer generate client_test.go or
-	// paging_test.go. If either returns, protect it with a bare filename
-	// in the second argument. RemoveRetired compares names without the
-	// api/ prefix.
+	// Remove retired tests only if the generator header proves ownership. If
+	// a test returns, pass its filename without the api/ prefix to
+	// RemoveRetired.
 	removed, err := apiclient.RemoveRetired(filepath.Join(dir, "api"), nil)
 	if err != nil {
 		return err
@@ -170,9 +152,8 @@ func runRegen(cfgPath string, checkOnly bool) error {
 		fmt.Println("  removed: api/" + name + " (no longer generated)")
 	}
 
-	// Write the templates first so openapi-ts can read its config on an
-	// older service. Leave dependency upgrades to init. CI checks for a
-	// clean diff after regen.
+	// Write the config before openapi-ts runs. Leave dependency upgrades to
+	// init so CI can check for a clean diff.
 	if err := run(dir, r.Generate(params), r.Lock(params)); err != nil {
 		return err
 	}
@@ -184,8 +165,7 @@ func runRegen(cfgPath string, checkOnly bool) error {
 	return nil
 }
 
-// createStarterSpec uses O_EXCL to protect a spec created between the initial
-// read and this write.
+// O_EXCL protects a spec created after the initial read.
 func createStarterSpec(dir, body string) error {
 	if body == "" {
 		return fmt.Errorf("this runtime has no starter openapi.yml")
@@ -198,8 +178,7 @@ func createStarterSpec(dir, body string) error {
 	return errors.Join(err, f.Close())
 }
 
-// Keep the YAML value type so version can reject a number that decoding into a
-// string would accept.
+// Decoding straight into a string would accept numeric YAML versions.
 type specInfo struct {
 	Version any `yaml:"version"`
 }
@@ -212,7 +191,6 @@ func (i specInfo) version() (string, error) {
 	return v, nil
 }
 
-// specVersion reads info.version from openapi.yml in the service directory.
 func specVersion(dir string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "openapi.yml"))
 	if err != nil {
@@ -229,17 +207,15 @@ func specVersion(dir string) (string, error) {
 
 var goClientVersion = regexp.MustCompile(`(ClientVersion\s*=\s*")[^"]*(")`)
 
-// syncVersions lists existing Go client and npm package files with stale
-// versions. Unless checkOnly is set it also updates them. The published
-// TypeScript client reads its version from package.json.
+// syncVersions reports stale versions in existing clients and updates them
+// unless checkOnly is set.
 func syncVersions(dir, version string, checkOnly bool) ([]string, error) {
 	var stale []string
 
 	goClient := filepath.Join(dir, "api", "client.go")
 	b, err := os.ReadFile(goClient)
-	// Skip absent files but report other read errors. A missing
-	// api/client.go also escapes the SpecFiles check because go generate
-	// owns it. CI regenerates the file before checking for a diff.
+	// go generate owns api/client.go. Only a full regeneration catches a
+	// missing file here.
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -255,12 +231,9 @@ func syncVersions(dir, version string, checkOnly bool) ([]string, error) {
 		}
 	}
 
-	// The TypeScript package lives under clients/ts/ even in a
-	// single-service repository.
 	pkgRel := filepath.Join("clients", "ts", "package.json")
 	pkgPath := filepath.Join(dir, pkgRel)
 	pkg, err := os.ReadFile(pkgPath)
-	// The SpecFiles comparison catches a missing package.json.
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -297,7 +270,6 @@ func setPackageVersion(b []byte, version string) ([]byte, bool, error) {
 	return re.ReplaceAll(b, []byte("${1}"+version+"${2}")), true, nil
 }
 
-// moduleFromGoMod reads the module path, including any service subdirectory.
 func moduleFromGoMod(dir string) string {
 	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
@@ -312,9 +284,7 @@ func moduleFromGoMod(dir string) string {
 	return ""
 }
 
-// ownerFromRemote reads the owner from an origin like git@github.com:owner/repo
-// or https://github.com/owner/repo. Keep its spelling for the repository URL
-// in package.json.
+// ownerFromRemote preserves case for the npm repository URL.
 func ownerFromRemote(dir string) string {
 	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
 	if err != nil {
@@ -330,9 +300,6 @@ func ownerFromRemote(dir string) string {
 	return ""
 }
 
-// ownerFromModule takes the second segment of a module path like
-// github.com/<owner>/<repo>[/services/<name>]. Return an empty string if that
-// segment is missing.
 func ownerFromModule(dir string) string {
 	b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {

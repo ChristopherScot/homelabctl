@@ -14,9 +14,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// diffCmd compares a fresh render with local files under deploy/<service>/.
-// Argo CD reads those manifests from the service repository. The GitOps
-// repository holds the ApplicationSet parameters in argocd.json.
 func diffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",
@@ -78,8 +75,6 @@ func runDiff(cfgPath string) error {
 		changed = append(changed, o.Path)
 	}
 
-	// An old manifest can remain on disk after the config stops generating
-	// it.
 	for _, extra := range unrenderedFiles(dir, outs) {
 		fmt.Printf("\n--- %s (in the repo, not generated)\n", extra)
 		changed = append(changed, extra)
@@ -93,20 +88,14 @@ func runDiff(cfgPath string) error {
 	return fmt.Errorf("%d file(s) differ: %s", len(changed), strings.Join(changed, ", "))
 }
 
-// imageLine matches image references and Kustomize tag or digest fields. The
-// updater records the digest on the live Argo CD Application. Masking these
-// lines here can hide a manual image edit that CI catches with render and git
-// diff.
+// Masking the key as well as the value makes tags and digests compare equal.
+// CI runs render and git diff to catch manual image edits.
 var imageLine = regexp.MustCompile(`(?m)^(\s*)(?:-\s+)?(?:image|digest|newTag):.*$`)
 
-// maskImage replaces both the key and value so a digest and a tag compare
-// alike at the same indentation.
 func maskImage(s string) string {
 	return imageLine.ReplaceAllString(s, "${1}image: <managed by image-updater>")
 }
 
-// unrenderedFiles lists extra .yaml files directly under dir. It skips
-// subdirectories and other extensions.
 func unrenderedFiles(dir string, outs []render.Output) []string {
 	generated := map[string]bool{}
 	for _, o := range outs {
@@ -127,9 +116,7 @@ func unrenderedFiles(dir string, outs []render.Output) []string {
 	return extra
 }
 
-// normalise masks image fields, drops blank lines and whole-line comments,
-// and trims trailing spaces. Keep indentation because it changes YAML
-// structure.
+// Keep indentation. It changes the YAML structure.
 func normalise(s string) string {
 	s = maskImage(s)
 	var keep []string
@@ -143,9 +130,8 @@ func normalise(s string) string {
 	return strings.Join(keep, "\n")
 }
 
-// printRawDiff shows what init --overwrite would replace, including comments
-// and blank lines within the file. Only trailing newlines are trimmed. A
-// missing Dockerfile COPY can otherwise be hard to spot.
+// For --overwrite, show local edits including comments and blank lines. Only
+// trailing newlines can disappear.
 func printRawDiff(oldBody, newBody string) {
 	old := strings.Split(strings.TrimRight(oldBody, "\n"), "\n")
 	nw := strings.Split(strings.TrimRight(newBody, "\n"), "\n")
@@ -156,8 +142,6 @@ func printRawDiff(oldBody, newBody string) {
 	}
 }
 
-// printDiff uses the same normalisation as runDiff, then compares lines in
-// order so repeated lines show up when their counts differ.
 func printDiff(oldBody, newBody string) {
 	old := strings.Split(normalise(oldBody), "\n")
 	nw := strings.Split(normalise(newBody), "\n")

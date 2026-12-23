@@ -10,9 +10,8 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/runtime"
 )
 
-// Read the minimum Node version from the generated package.json. With
-// engine-strict enabled, a reader who installs an older version from the docs
-// gets EBADENGINE during init.
+// With engine-strict, npm rejects a Node version below the scaffold minimum
+// during init.
 func TestDocsAskForTheNodeTheScaffoldEnforces(t *testing.T) {
 	r, err := runtime.Get("node-service")
 	if err != nil {
@@ -56,28 +55,22 @@ func TestDocsAskForTheNodeTheScaffoldEnforces(t *testing.T) {
 	}
 }
 
-// Compare the warning with each runtime's lock commands. A hardcoded go mod
-// tidy once left Node users without a way to retry npm.
 func TestTheUnresolvedHintNamesTheRuntimesOwnLockCommand(t *testing.T) {
 	for _, name := range runtime.Names() {
 		r, err := runtime.Get(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Without a lock command the warning gives no recovery step.
 		lock := r.Lock(runtime.Params{Spec: true})
 		if len(lock) == 0 {
 			t.Errorf("%s declares no Lock(), so the warning would name no way to fix it", name)
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			// Exercise the warning formatter directly.
 			var buf strings.Builder
 			unresolvedWarning(&buf, r, runtime.Params{Spec: true}, ".", errors.New("boom"))
 			got := buf.String()
 
-			// A Go service with a spec needs commands for both Go and
-			// the TypeScript client.
 			for _, cmd := range lock {
 				if !strings.Contains(got, strings.Join(cmd, " ")) {
 					t.Errorf("the hint does not name %q:\n%s", strings.Join(cmd, " "), got)

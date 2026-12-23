@@ -26,24 +26,20 @@ const defaultTeam = "me-myself-and-i"
 type initOpts struct {
 	name string
 
-	// runtimeID selects the scaffold templates.
 	runtimeID string
-	// runtimeGiven distinguishes an explicit --runtime from the default on
-	// a rerun.
+	// An explicit --runtime overrides project detection on reruns.
 	runtimeGiven bool
 	owner        string
-	parentRepo   string // repository that holds services/<name>
+	parentRepo   string
 	private      bool
-	noSpec       bool // omit the starter spec for a new service
+	noSpec       bool
 	localOnly    bool
 	remoteOnly   bool
 	dryRun       bool
 	yes          bool
-	// overwrite holds the cleaned paths that init may replace.
-	overwrite map[string]bool
+	overwrite    map[string]bool
 
-	// skipTidy lets tests bypass generators and dependency commands
-	// that may contact package registries.
+	// Tests can skip generators and dependency downloads.
 	skipTidy bool
 }
 
@@ -63,8 +59,6 @@ func initCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.name = args[0]
 			o.runtimeGiven = cmd.Flags().Changed("runtime")
-			// Use the same key for --overwrite ./main.go and --overwrite
-			// main.go.
 			o.overwrite = make(map[string]bool, len(overwriteFiles))
 			for _, f := range overwriteFiles {
 				o.overwrite[filepath.ToSlash(filepath.Clean(f))] = true
@@ -78,8 +72,6 @@ func initCmd() *cobra.Command {
 	f.StringVar(&o.owner, "owner", "", "GitHub owner (defaults to $HOMELAB_OWNER, then prompts or uses the gh login with --yes or --dry-run)")
 	f.StringVar(&o.parentRepo, "parent-repo", "", "set up a new project under services/<name>/ in this monorepo")
 	f.BoolVar(&o.private, "private", false, "make a new GitHub repository private (private images need registry credentials)")
-	// An existing config supplies its own spec setting. --no-spec applies
-	// when creating one.
 	f.BoolVar(&o.noSpec, "no-spec", false,
 		"start without an OpenAPI spec. To add one later, set spec: true in config.yaml and run homelabctl regen")
 	f.BoolVar(&o.localOnly, "local-only", false, "skip GitHub repository setup and generate files locally")
@@ -101,9 +93,8 @@ func initCmd() *cobra.Command {
 }
 
 func runInit(o initOpts) error {
-	// Without an explicit --runtime, check the current directory before
-	// using go-service. Otherwise a Makefile refresh can replace a Node
-	// project's npm targets with Go commands.
+	// Detect the existing runtime first. Otherwise a Makefile refresh can
+	// replace npm targets with Go commands.
 	if !o.runtimeGiven {
 		switch known, err := existingRuntime(); {
 		case err != nil:
@@ -126,8 +117,6 @@ func runInit(o initOpts) error {
 	if err != nil {
 		return err
 	}
-	// Use the runtime artifacts to decide whether the project needs pod
-	// security settings.
 	arts := r.Artifacts(artifactParams(c, o.owner, o.parentRepo))
 	isCLI := !arts.Deployable
 	if isCLI {
@@ -146,9 +135,8 @@ func runInit(o initOpts) error {
 		return nil
 	}
 
-	// Set up the remote first so local rendering can read origin. With
-	// --overwrite, avoid creating a GitHub repository for an existing
-	// project.
+	// Rendering reads origin. A template refresh should never create a
+	// remote.
 	dir := "."
 	if !o.localOnly && len(o.overwrite) == 0 {
 		d, err := setupRemoteFn(o)
@@ -157,9 +145,8 @@ func runInit(o initOpts) error {
 		}
 		dir = d
 	} else if o.parentRepo != "" {
-		// For a local monorepo, look up the checkout root even when
-		// invoked from services/alpha. Match origin first since
-		// worktrees and CI checkouts can have other directory names.
+		// Check origin before the directory name. Worktrees can have
+		// different names.
 		if root := repoRoot(); root != "" && repoNameMatches(root, o.parentRepo) {
 			dir = root
 		} else {
@@ -171,16 +158,13 @@ func runInit(o initOpts) error {
 		return nil
 	}
 
-	// Append services/<name> only for a new scaffold. With --overwrite,
-	// --parent-repo leaves the target at the checkout root or the
-	// supplied path. The workflow paths still begin with ../../.
+	// With --overwrite, --parent-repo leaves dir at the checkout root or
+	// supplied path. Workflow paths still start with ../../ and can leave the
+	// checkout.
 	target := dir
 	if o.parentRepo != "" && len(o.overwrite) == 0 {
 		target = filepath.Join(dir, "services", o.name)
 	}
-	// The scaffold can survive a generator or dependency failure. Print
-	// the recovery commands after the other instructions so they stay
-	// visible.
 	tidyErr := setupLocal(o, c, r, target)
 	if tidyErr != nil && !errors.Is(tidyErr, errDepsUnresolved) {
 		return fmt.Errorf("local setup: %w", tidyErr)
@@ -192,9 +176,8 @@ func runInit(o initOpts) error {
 	return nil
 }
 
-// unresolvedWarning lists the runtime's lock commands and the original
-// error. Joining arguments drops shell quoting, so the sh -c line for a
-// generated client cannot be pasted back into a shell as written.
+// Joining arguments loses shell quoting. The sh -c hint can need quoting
+// before reuse.
 func unresolvedWarning(w io.Writer, r runtime.Runtime, params runtime.Params, dir string, cause error) {
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "WARNING: dependency setup failed. The commands below show arguments without shell quoting.\n")
@@ -204,8 +187,6 @@ func unresolvedWarning(w io.Writer, r runtime.Runtime, params runtime.Params, di
 	fmt.Fprintf(w, "  (%v)\n", cause)
 }
 
-// run executes the command groups in dir, stopping at the first failure.
-// Include the command and its combined output in the error.
 func run(dir string, groups ...[][]string) error {
 	for _, cmds := range groups {
 		for _, argv := range cmds {
@@ -222,9 +203,7 @@ func run(dir string, groups ...[][]string) error {
 	return nil
 }
 
-// artifactParams builds template inputs from the completed config and
-// repository details. Read the port from the config even on a rerun. Using a
-// flag value once put EXPOSE 0 in the Dockerfile.
+// Use the configured port on reruns. The flag alone could produce EXPOSE 0.
 func artifactParams(c *config.Config, owner, parentRepo string) runtime.Params {
 	p := runtime.Params{
 		Name:        c.Name,
@@ -238,17 +217,14 @@ func artifactParams(c *config.Config, owner, parentRepo string) runtime.Params {
 	if parentRepo != "" {
 		p.PathFilter = filepath.Join("services", c.Name)
 	} else if sub := serviceSubdir(); sub != "" {
-		// During --overwrite, infer the service path from the
-		// checkout. A Node Docker build needs the directory with the
-		// service's package.json.
+		// Node builds need the service subdirectory to find package.json
+		// during a template refresh.
 		p.PathFilter = sub
 	}
 	p.Module = modulePath(c, owner, parentRepo)
 	return p
 }
 
-// modulePath uses an explicit module from config.yaml when present. Otherwise
-// it builds the GitHub import path, including services/<name> for a monorepo.
 func modulePath(c *config.Config, owner, parentRepo string) string {
 	if c.Module != "" {
 		return c.Module
@@ -260,25 +236,19 @@ func modulePath(c *config.Config, owner, parentRepo string) string {
 	return fmt.Sprintf("github.com/%s/%s", owner, c.Name)
 }
 
-// buildConfig reuses a valid config.yaml in the working directory. If it
-// cannot load one, it constructs a config from defaults and flags.
+// Only reuse config.yaml in this directory. A parent can hold a different
+// service.
 func buildConfig(o initOpts) (*config.Config, error) {
-	// A parent directory can hold a different service.
 	if existing, err := config.Load(configName); err == nil {
 		return existing, nil
 	}
 
 	image := fmt.Sprintf("ghcr.io/%s/%s", o.owner, o.name)
 	if o.parentRepo != "" {
-		// Include the service name so sibling images have distinct
-		// registry paths.
 		image = fmt.Sprintf("ghcr.io/%s/%s-%s", o.owner, o.parentRepo, o.name)
 	}
-	// Lowercase the full image path. Both the GitHub owner and the parent
-	// repository can contain capitals.
 	image = strings.ToLower(image)
-	// Start with Defaults so hardening and metrics stay enabled. A zero
-	// Config would write false for both fields.
+	// The zero value disables hardening and metrics.
 	cfg := config.Defaults()
 	c := &cfg
 	c.Name = o.name
@@ -286,13 +256,9 @@ func buildConfig(o initOpts) (*config.Config, error) {
 	c.Runtime = o.runtimeID
 	c.Image = config.Image{Repository: image}
 	c.Spec = !o.noSpec
-	// New services start without ingress. Add hosts to config.yaml and run
-	// render to expose one.
 	return c, c.Complete()
 }
 
-// confirm previews the setup and requires an explicit yes unless --dry-run or
-// --yes skips the prompt.
 func confirm(o initOpts, c *config.Config, isCLI bool) error {
 	vis := "public"
 	if o.private {
@@ -326,8 +292,6 @@ func confirm(o initOpts, c *config.Config, isCLI bool) error {
 		fmt.Printf("  ingress %s via %s\n", c.Ingress.Hosts[0].Name, class)
 	}
 	if o.private {
-		// The image updater needs its own registry credentials for a
-		// private package.
 		fmt.Println()
 		fmt.Println("  note: a private package needs a registry credential for")
 		fmt.Println("        argocd-image-updater, which it does not have by default")
@@ -344,8 +308,6 @@ func confirm(o initOpts, c *config.Config, isCLI bool) error {
 	return nil
 }
 
-// confirmOverwrite asks before replacing a file the author may have edited. An
-// empty reply cancels the write.
 func confirmOverwrite(o initOpts, path string) error {
 	if o.dryRun || o.yes {
 		return nil
@@ -358,12 +320,8 @@ func confirmOverwrite(o initOpts, path string) error {
 	return nil
 }
 
-// setupRemoteFn lets tests detect an unexpected GitHub operation without
-// risking a real repository creation.
 var setupRemoteFn = setupRemote
 
-// setupRemote finds or creates the GitHub repository, then reuses the local
-// path if it exists or clones into it. It returns the project checkout path.
 func setupRemote(o initOpts) (string, error) {
 	repo := o.name
 	if o.parentRepo != "" {
@@ -371,8 +329,6 @@ func setupRemote(o initOpts) (string, error) {
 	}
 	slug := o.owner + "/" + repo
 
-	// Reuse the checkout if its root directory has the parent repository
-	// name. Check the root even when invoked from a service subdirectory.
 	if o.parentRepo != "" {
 		if root := repoRoot(); root != "" && filepath.Base(root) == o.parentRepo {
 			fmt.Printf("already inside %s, using it\n", root)
@@ -380,8 +336,6 @@ func setupRemote(o initOpts) (string, error) {
 		}
 	}
 
-	// Try to create the repository when gh repo view fails. The first
-	// service in a monorepo can create its parent too.
 	if err := exec.Command("gh", "repo", "view", slug).Run(); err != nil {
 		vis := "--public"
 		if o.private {
@@ -412,8 +366,8 @@ func setupRemote(o initOpts) (string, error) {
 		return "", fmt.Errorf("gh repo clone: %w", err)
 	}
 
-	// An empty clone can inherit the local Git default branch. Start on
-	// main to match the generated push workflow.
+	// An empty clone can inherit a local branch name that never triggers the
+	// main workflow.
 	if err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Run(); err != nil {
 		b := exec.Command("git", "-C", repo, "checkout", "-q", "-B", "main")
 		b.Stderr = os.Stderr
@@ -424,18 +378,14 @@ func setupRemote(o initOpts) (string, error) {
 	return repo, nil
 }
 
-// workflowPath returns the build workflow path relative to the project. Use it
-// for both --overwrite validation and file writes.
 func workflowPath(o initOpts) string {
 	if o.parentRepo != "" {
-		// Each service gets its own workflow at the repository root.
 		return filepath.ToSlash(filepath.Join("..", "..", ".github", "workflows", o.name+".yaml"))
 	}
 	return ".github/workflows/build.yaml"
 }
 
-// printTrustCommand writes the npm trusted publisher setup command. Lowercase
-// the npm scope and keep the GitHub owner's spelling for the OIDC claim.
+// Lowercase the npm scope but preserve the GitHub owner's spelling for OIDC.
 func printTrustCommand(w io.Writer, o initOpts, name string) {
 	fmt.Fprintf(w, "      npm trust github @%s/%s-client \\\n", strings.ToLower(o.owner), name)
 	fmt.Fprintf(w, "        --file publish.yaml --repo %s/%s --allow-publish\n",
@@ -443,7 +393,6 @@ func printTrustCommand(w io.Writer, o initOpts, name string) {
 	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. Run publish.yaml on a tag that points to the release commit.")
 }
 
-// publishRepo returns the repository that runs the publish workflow.
 func publishRepo(o initOpts) string {
 	if o.parentRepo != "" {
 		return o.parentRepo
@@ -451,9 +400,8 @@ func publishRepo(o initOpts) string {
 	return o.name
 }
 
-// publishWorkflowPath locates the shared publish.yaml from the service
-// directory. The workflow discovers clients by their package.json files. Keep
-// the filename in sync with printTrustCommand.
+// All services share publish.yaml. Its name must match the trusted publisher
+// configuration.
 func publishWorkflowPath(o initOpts) string {
 	if o.parentRepo != "" {
 		return filepath.ToSlash(filepath.Join("..", "..", ".github", "workflows", "publish.yaml"))
@@ -461,9 +409,8 @@ func publishWorkflowPath(o initOpts) string {
 	return ".github/workflows/publish.yaml"
 }
 
-// overwritable protects the config, API spec, Go module files and the service
-// implementation in server.go from template replacement. Keep scaffold_test.go
-// eligible so existing projects can pick up test fixes.
+// Keep scaffold_test.go replaceable so existing projects can adopt test
+// fixes. Service-specific tests belong in another file.
 func overwritable(path string) bool {
 	switch path {
 	case "config.yaml", "openapi.yml", "go.mod", "go.sum",
@@ -473,9 +420,8 @@ func overwritable(path string) bool {
 	return true
 }
 
-// derived identifies the files that a normal rerun should refresh even if they
-// exist. A stale kustomization.yaml can omit a new manifest, and a stale
-// argocd.json can point to the old repository path.
+// Refresh these files on reruns. A stale resource list can omit a new
+// manifest, and an old source path can send Argo CD to the wrong repository.
 func derived(path string) bool {
 	switch filepath.Base(path) {
 	case "kustomization.yaml", render.AppEntryFile:
@@ -484,8 +430,6 @@ func derived(path string) bool {
 	return false
 }
 
-// checkOverwrite reports unknown paths and the available choices before
-// setupLocal writes any scaffold files.
 func checkOverwrite(want, scaffolding map[string]bool) error {
 	var unknown []string
 	for p := range want {
@@ -510,9 +454,8 @@ func checkOverwrite(want, scaffolding map[string]bool) error {
 		strings.Join(unknown, ", "), strings.Join(names, "\n  "))
 }
 
-// resolveOwner prefers --owner, then HOMELAB_OWNER. Otherwise suggest the gh
-// login at the prompt. With --yes or --dry-run, use that login directly or
-// fail if gh cannot provide one.
+// resolveOwner checks --owner and HOMELAB_OWNER before prompting. In
+// noninteractive modes it falls back to the gh login.
 func resolveOwner(o initOpts) (string, error) {
 	if o.owner != "" {
 		return o.owner, nil
@@ -545,29 +488,23 @@ func resolveOwner(o initOpts) (string, error) {
 	return owner, nil
 }
 
-// offerToPersist prints the export command so the user can choose which shell
-// profile to edit.
 func offerToPersist(owner string) {
 	fmt.Printf("\n  to skip this next time: export %s=%s\n\n", ownerEnv, owner)
 }
 
-// repoNameMatches compares want with the repository name from origin, ignoring
-// the owner.
+// repoNameMatches compares the repository name alone, regardless of owner.
 func repoNameMatches(root, want string) bool {
 	if want == "" {
 		return false
 	}
 	out, err := exec.Command("git", "-C", root, "remote", "get-url", "origin").Output()
 	if err != nil {
-		// Fall back to the directory name if Git cannot read origin.
 		return filepath.Base(root) == want
 	}
 	url := strings.TrimSuffix(strings.TrimSpace(string(out)), ".git")
 	return path.Base(url) == want
 }
 
-// ghLogin returns the login for the active gh account or an empty string on
-// failure.
 func ghLogin() string {
 	out, err := exec.Command("gh", "api", "user", "--jq", ".login").Output()
 	if err != nil {
@@ -576,15 +513,12 @@ func ghLogin() string {
 	return strings.TrimSpace(string(out))
 }
 
-// setupLocal validates overwrite requests, writes project files and runs
-// the generator and dependency commands for the selected runtime.
 func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	params := artifactParams(c, o.owner, o.parentRepo)
-	// Use the spec in the target directory, which can differ from the
-	// working directory.
+	// Use the spec in the target directory even when init runs elsewhere.
 	if c.Spec {
 		v, err := specVersion(dir)
 		if err == nil {
@@ -595,9 +529,8 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 	}
 	a := r.Artifacts(params)
 
-	// Collect the paths for --overwrite before writing files. render.Files
-	// gives us the manifest names without reading Git metadata, user
-	// manifests or the waking page.
+	// Validate all requested paths before writing. render.Files can list
+	// outputs without reading Git metadata or user manifests.
 	var manifestPaths []string
 	if a.Deployable {
 		manifestPaths = render.Files(c)
@@ -608,7 +541,6 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 		scaffolding["Dockerfile"] = true
 	}
 	if a.Workflow != "" {
-		// Monorepo workflows sit two directories above the service.
 		scaffolding[workflowPath(o)] = true
 	}
 	if a.PublishWorkflow != "" {
@@ -632,16 +564,10 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 	put := func(path, body string) error {
 		full := filepath.Join(dir, path)
 		if _, err := os.Stat(full); err == nil && !derived(path) {
-			// Keep existing files unless --overwrite selected them.
-			// checkOverwrite already validated the requested paths.
 			if !o.overwrite[path] {
 				skipped = append(skipped, path)
 				return nil
 			}
-			// Show the raw diff before replacing local edits. A template
-			// refresh once removed the COPY for dist/assets from the
-			// pokedex-web Dockerfile and broke startup. Identical
-			// content needs no prompt.
 			if cur, err := os.ReadFile(full); err == nil && string(cur) != body {
 				fmt.Printf("\noverwriting %s:\n", path)
 				printRawDiff(string(cur), body)
@@ -655,9 +581,8 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 			}
 			return nil
 		}
-		// During --overwrite, skip unrequested paths even when
-		// missing. Otherwise refreshing a Dockerfile can also create a
-		// new workflow in the service directory.
+		// Skip even missing files during selective refreshes. Adding a
+		// workflow here could put it inside a monorepo service.
 		if len(o.overwrite) > 0 && !o.overwrite[path] {
 			skipped = append(skipped, path)
 			return nil
@@ -687,15 +612,11 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 		if err := put("config.yaml", configYAML(c)); err != nil {
 			return err
 		}
-		// Refresh the editor schema even during --overwrite.
-		// config.yaml points to the copy beside it, while the CLI
-		// validates against the embedded schema.
+		// Refresh the editor's schema on every run to match the one in this
+		// binary.
 		if err := config.WriteSchema(dir); err != nil {
 			return err
 		}
-		// Render with the actual service files and any available
-		// origin. Argo CD uses the resulting repoURL and manifestPath
-		// to fetch the manifests.
 		cfgPath := filepath.Join(dir, "config.yaml")
 		src, err := withServiceFiles(gitSource(cfgPath), c, cfgPath)
 		if err != nil {
@@ -706,7 +627,6 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 			return err
 		}
 		for _, out := range manifests {
-			// Keep the deploy/<name>/ layout used by homelabctl render.
 			if err := put(filepath.Join(DeployDirName, c.Name, out.Path), out.Body); err != nil {
 				return err
 			}
@@ -717,21 +637,17 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 		return err
 	}
 
-	// One publish workflow handles all clients in a monorepo. A second
-	// service can reuse the existing file.
+	// One publish workflow discovers all clients in a monorepo.
 	if a.PublishWorkflow != "" {
 		if err := put(publishWorkflowPath(o), a.PublishWorkflow); err != nil {
 			return err
 		}
 	}
 
-	// Generate code before resolving its imports. Even on reruns, init
-	// runs any upgrades the runtime defines before locking dependencies.
+	// Generate code before resolving its imports.
 	if o.skipTidy {
 	} else if err := run(dir, r.Generate(params), r.Upgrade(), r.Lock(params)); err != nil {
 		err = fmt.Errorf("%w: %w", errDepsUnresolved, err)
-		// Finish reporting the file changes before returning this
-		// warning to runInit.
 		tidyErr = err
 	}
 
@@ -758,15 +674,10 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 	return tidyErr
 }
 
-// errDepsUnresolved marks a generator, upgrade or lock failure after the
-// scaffold files were written. runInit prints a warning and returns success in
-// this case.
+// errDepsUnresolved tells runInit to warn and return success. The project
+// files already exist.
 var errDepsUnresolved = errors.New("dependencies did not resolve")
 
-// printNext chooses instructions from the runtime artifacts. Deployment
-// support and self-update support are independent. These examples assume
-// an initial scaffold. A remote-only run creates no project files, and
-// --overwrite can lack the parent repository for npm publishing.
 func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts) {
 	isCLI := !arts.Deployable
 	selfUpdates := arts.SelfUpdates
@@ -777,8 +688,6 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 		if isCLI {
 			fmt.Println("  - Bump VERSION and push to main. After tests pass, CI builds missing releases.")
 			fmt.Println()
-			// An Android app ships an APK that the user installs on the
-			// device.
 			if selfUpdates {
 				fmt.Printf("    Download the first release. Use `%s update` for later versions.\n", o.name)
 			} else {
@@ -788,18 +697,12 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 		}
 		fmt.Println("  - Push to main so CI can build and publish the image.")
 	}
-	// The register command builds the ApplicationSet entry and handles the
-	// GitOps pull request.
 	fmt.Println("  - Request registration with Argo CD from the service directory.")
 	fmt.Println("      homelabctl register")
-	// A rejected manifest can surface as an Application condition only
-	// after Argo CD attempts the sync.
 	fmt.Println("  - After merging the GitOps pull request, check the rollout.")
 	fmt.Println("      homelabctl status")
 	if arts.PublishWorkflow != "" {
 		fmt.Println("  - After editing openapi.yml, run `homelabctl regen`.")
-		// Show the first manual publish before the trusted publisher
-		// setup for that package.
 		fmt.Println()
 		fmt.Println("  - After the first push, sign in to npm and publish the")
 		fmt.Println("    TypeScript client from the directory where you ran init.")
@@ -813,11 +716,7 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 	} else if !isCLI {
 		fmt.Println("  - To add an API spec later, set spec: true in config.yaml and run `homelabctl regen`.")
 	}
-	// A service can add secrets later. The generated SecretStore needs a
-	// matching Vault role.
 	fmt.Println("  - If you add secrets to config.yaml, review the Vault policy and role with `homelabctl vault`, then apply them.")
-	// The vault command finds config.yaml itself and accepts no positional
-	// arguments.
 	fmt.Println("      homelabctl vault --apply")
 	fmt.Println()
 	fmt.Println("Image Updater pins the digest of :latest on the Argo CD Application.")
@@ -829,9 +728,8 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 	}
 }
 
-// writeFile creates parent directories and writes new files with mode 0644
-// before umask. The Node scaffold invokes scripts/build-clients.sh through sh,
-// so the script needs no execute bit.
+// The Node starter invokes scripts/build-clients.sh through sh, so it needs
+// no execute bit.
 func writeFile(path, body string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -839,9 +737,6 @@ func writeFile(path, body string) error {
 	return os.WriteFile(path, []byte(body), 0o644)
 }
 
-// configYAML marshals a copy of the service config with selected defaults
-// omitted. Using the struct tags keeps new fields such as scaleToZero in the
-// output without a second list of fields to print.
 func configYAML(c *config.Config) string {
 	body, err := yaml.Marshal(minus(c, config.Defaults()))
 	if err != nil {
@@ -855,8 +750,6 @@ func configYAML(c *config.Config) string {
 		"# changes to generated resources and manifests for extra files.\n")
 	b.Write(body)
 	if c.Secrets == nil {
-		// Keep the example commented out. An active secrets block
-		// would require a Vault path and keys.
 		b.WriteString(`
 # secrets:
 #   vaultPath: <name>/config      # default path under the kv mount
@@ -866,8 +759,8 @@ func configYAML(c *config.Config) string {
 	return b.String()
 }
 
-// minus clears selected default values on a copy so omitempty can leave them
-// out of config.yaml. Keep the original config intact for rendering.
+// Clear defaults on a copy for omitempty. Rendering still needs the original
+// values.
 func minus(c *config.Config, def config.Config) *config.Config {
 	out := *c
 	if out.Kind == def.Kind {
@@ -876,7 +769,6 @@ func minus(c *config.Config, def config.Config) *config.Config {
 	if out.Replicas == def.Replicas {
 		out.Replicas = 0
 	}
-	// The namespace defaults to the service name.
 	if out.Namespace == out.Name {
 		out.Namespace = ""
 	}
@@ -889,10 +781,8 @@ func minus(c *config.Config, def config.Config) *config.Config {
 	return &out
 }
 
-// existingRuntime checks the current directory for a valid service config,
-// then for files characteristic of each scaffold. An unrecognised Go module
-// needs an explicit --runtime. With no clues, return an empty string so init
-// can use the default.
+// existingRuntime prefers config.yaml over file names. Return an empty string
+// to use the default for a new project.
 func existingRuntime() (string, error) {
 	if c, err := config.Load(configName); err == nil && c.Runtime != "" {
 		return c.Runtime, nil
@@ -921,9 +811,8 @@ func existingRuntime() (string, error) {
 	return "", nil
 }
 
-// serviceSubdir returns the working directory relative to the repository root
-// when it contains config.yaml below the root. A service at the root needs no
-// path prefix.
+// serviceSubdir returns the repository-relative path for a nested service, or
+// an empty string at the root.
 func serviceSubdir() string {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -932,7 +821,6 @@ func serviceSubdir() string {
 	return serviceSubdirOf(repoRoot(), wd)
 }
 
-// serviceSubdirOf takes explicit paths so tests need no process-wide chdir.
 func serviceSubdirOf(root, wd string) string {
 	if root == "" {
 		return ""

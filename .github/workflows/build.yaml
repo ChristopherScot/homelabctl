@@ -1,4 +1,3 @@
-# Test pull requests, pushes to main and manual runs.
 name: homelabctl
 
 on:
@@ -20,18 +19,15 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      # The client build script tests need Node. Match the minimum
-      # version in the generated service's package.json.
+      # Run client build tests on the starter's minimum Node version.
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
 
-      # The local test target also checks module metadata and runs the race detector.
       - name: Test
         run: make test
 
   release:
-    # Manual runs on main can retry a failed release.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
@@ -40,16 +36,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Check GitHub for the release named on the first line of VERSION.
-      # A diff would miss retries and needs a previous commit.
+      # Checking GitHub lets us retry a failed release without bumping
+      # VERSION.
       - name: Release unless this version is already published
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(head -n1 VERSION)
-          # Publish only on GitHub's "Not Found" response. Stop on other
-          # errors because the release action can overwrite existing assets.
+          # The release action can overwrite assets. Only "Not Found" permits
+          # a new release.
           if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$version" 2>&1); then
             echo "release already exists for $version"
             go=false
@@ -70,9 +66,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      # The updater expects homelabctl_<goos>_<goarch>.tar.gz with
-      # the binary at the archive root. Stamp the release version
-      # so the binary can check for updates.
+      # The updater expects the binary at the archive root. It skips dev
+      # builds.
       - name: Cross-compile
         if: steps.gate.outputs.go == 'true'
         run: |

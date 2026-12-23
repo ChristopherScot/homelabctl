@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// A stale kustomization.yaml can omit a new manifest or keep a reference to a
-// file the service removed.
 func TestCheckResourcesCrossReferences(t *testing.T) {
 	const k = `apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -98,8 +96,6 @@ func TestCheckResourcesQuietWhenConsistent(t *testing.T) {
 	}
 }
 
-// The manifests/ directory keeps user files separate from generated files. The
-// resource check still has to find an unlisted file there.
 func TestCheckResourcesLooksInsideSubdirectories(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "manifests"), 0o755); err != nil {
@@ -133,8 +129,6 @@ func TestCheckResourcesLooksInsideSubdirectories(t *testing.T) {
 	}
 }
 
-// The resource check compares paths. A placeholder in a user-supplied
-// ConfigMap has no bearing on whether the Kustomization lists it.
 func TestContentChecksSkipHandWrittenManifests(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "manifests"), 0o755); err != nil {

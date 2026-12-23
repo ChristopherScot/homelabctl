@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// Exercise report with Application status data so the test needs no cluster.
 func TestStatusReportsWhatArgoSays(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -77,8 +76,6 @@ func TestShortRev(t *testing.T) {
 	}
 }
 
-// A database can fail inside the same Argo CD Application as a healthy
-// Deployment. Show the database name and its own health message.
 func TestStatusNamesTheFailingResource(t *testing.T) {
 	var a argoApp
 	a.Status.Sync.Status = "OutOfSync"

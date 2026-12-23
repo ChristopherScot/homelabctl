@@ -35,12 +35,9 @@ where check looks for manifests. It still reads the spec in the current
 directory.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			// Generated workflows pass deploy explicitly.
 			if len(args) > 0 {
 				return runCheck(args[0])
 			}
-			// Use the configured service name when several services
-			// share a deploy directory.
 			cfgPath, err := findConfig()
 			if err != nil {
 				return err
@@ -54,9 +51,8 @@ directory.`,
 	}
 }
 
-// manifestDir returns the only immediate subdirectory with a
-// kustomization.yaml. For flat or ambiguous layouts, or if the directory
-// cannot be read, it returns dir.
+// manifestDir descends only if exactly one child contains kustomization.yaml.
+// Otherwise it returns dir.
 func manifestDir(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -81,20 +77,17 @@ func manifestDir(dir string) string {
 	return dir
 }
 
-// checkESOVersion looks for the API version the renderer uses for External
-// Secrets. An upgrade that drops it can stop credential rotation while pods
-// keep running with an old Secret. Skip the comparison when kubectl fails or
-// returns no resources so CI can run offline.
+// An unsupported External Secrets API can stop rotation while pods keep using
+// the old Secret. Skip discovery when kubectl has no results so CI can run
+// offline.
 func checkESOVersion(add func(string, ...any)) {
-	// The wide output includes APIVERSION.
 	out, err := exec.Command("kubectl", "api-resources",
 		"--api-group=external-secrets.io",
 		"--no-headers", "-o", "wide").Output()
 	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
 		return
 	}
-	// Compare whole fields. A substring search for v1 would also match
-	// v1beta1.
+	// Match whole fields so v1 cannot match v1beta1.
 	for _, line := range strings.Split(string(out), "\n") {
 		for _, f := range strings.Fields(line) {
 			if f == render.ESOAPIVersion {
@@ -107,8 +100,6 @@ func checkESOVersion(add func(string, ...any)) {
 		"re-rendering every service", render.ESOAPIVersion)
 }
 
-// manifestFiles lists sorted YAML paths relative to dir. Descend into
-// manifests/ to include files the service supplies.
 func manifestFiles(dir string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -133,9 +124,8 @@ func isYAML(name string) bool {
 	return strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")
 }
 
-// checkResources compares the resources in kustomization.yaml with the files
-// on disk. Argo CD skips unlisted manifests. A missing or duplicate resource
-// can prevent the whole application from syncing.
+// Argo CD skips unlisted files. A missing or duplicate resource can block the
+// whole sync.
 func checkResources(dir, kustomization string, add func(string, ...any)) {
 	var k struct {
 		Resources []string `yaml:"resources"`
@@ -172,8 +162,6 @@ func checkResources(dir, kustomization string, add func(string, ...any)) {
 	}
 }
 
-// imagesBlock looks for images: at the start of a line so a mention
-// in a comment cannot pass the check.
 var imagesBlock = regexp.MustCompile(`(?m)^images:`)
 
 func runCheck(dir string) error {
@@ -184,7 +172,6 @@ func runCheck(dir string) error {
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("no %s/ directory", dir)
 	}
-	// Accept both deploy/ and deploy/<service>/ from callers.
 	dir = manifestDir(dir)
 
 	checkESOVersion(add)
@@ -196,15 +183,11 @@ func runCheck(dir string) error {
 	}
 	switch {
 	case err != nil:
-		// The image updater relies on Argo CD recognising the app
-		// as a Kustomize project.
 		add("%s is missing - argocd-image-updater will silently skip this app and it will stay on a stale image", kPath)
 	case !imagesBlock.Match(kb):
 		add("%s has no `images:` block", kPath)
 	}
 
-	// Check the spec in the working directory even if the caller passed a
-	// manifest directory.
 	checkSpec(".", add)
 
 	names, err := manifestFiles(dir)
@@ -212,10 +195,8 @@ func runCheck(dir string) error {
 		return err
 	}
 	for _, rel := range names {
-		// The files under manifests/ come from the service. Check
-		// their paths in the Kustomization, but leave their contents
-		// to the author. A ConfigMap can legitimately contain the word
-		// CHANGEME.
+		// Check paths under manifests/ but leave the contents alone. A user
+		// ConfigMap can contain CHANGEME.
 		if strings.HasPrefix(rel, render.ManifestDir+"/") {
 			continue
 		}
@@ -224,9 +205,8 @@ func runCheck(dir string) error {
 		if err != nil {
 			return err
 		}
-		// Decode the whole stream. Splitting on a literal
-		// newline-delimited "---" can miss later documents after CRLF
-		// or a separator with trailing spaces.
+		// Split documents with the decoder. A literal separator misses CRLF
+		// and trailing spaces.
 		dec := yaml.NewDecoder(strings.NewReader(string(b)))
 		for i := 1; ; i++ {
 			var doc any
@@ -249,7 +229,6 @@ func runCheck(dir string) error {
 		}
 	}
 
-	// Return all findings together so main prints them once.
 	if len(problems) > 0 {
 		return fmt.Errorf("%d problem(s) in %s:\n  - %s",
 			len(problems), dir, strings.Join(problems, "\n  - "))

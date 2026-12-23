@@ -9,8 +9,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// Exercise nested settings and explicit false values. The old field-by-field
-// writer lost settings that Load accepted.
 func TestConfigYAMLRoundTrips(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "t", "go-service"

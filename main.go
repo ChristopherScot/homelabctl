@@ -1,6 +1,5 @@
-// Command homelabctl scaffolds projects and renders Kubernetes manifests for
-// services. The runtime supplies project files and CI workflows. The renderer
-// shares deployment conventions across runtimes.
+// Command homelabctl creates starter projects and renders Kubernetes
+// manifests for services.
 package main
 
 import (
@@ -17,7 +16,6 @@ import (
 // version falls back to the embedded module version.
 var Version string
 
-// version reports the release number or "dev" for a development build.
 func version() string {
 	var module string
 	if bi, ok := debug.ReadBuildInfo(); ok {
@@ -26,10 +24,8 @@ func version() string {
 	return pickVersion(Version, module)
 }
 
-// pickVersion trusts the value supplied at link time. For the module version,
-// accept canonical semver tags and reject pseudo-versions. This keeps
-// self-update from replacing builds from untagged commits or modified
-// checkouts.
+// Trust the linker version first. Treat pseudo-versions and modified
+// checkouts as dev so self-update leaves them alone.
 func pickVersion(ldflags, modver string) string {
 	switch {
 	case ldflags != "":
@@ -45,17 +41,13 @@ func pickVersion(ldflags, modver string) string {
 
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{
-		Use:   "homelabctl",
-		Short: "scaffold services and render their manifests",
-		// Let main report each error once, without the full usage
-		// text.
+		Use:           "homelabctl",
+		Short:         "scaffold services and render their manifests",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	root.AddCommand(initCmd(), renderCmd(), regenCmd(), diffCmd(), checkCmd(), statusCmd(), registerCmd(), imageCmd(), vaultCmd(), updateCmd(), versionCmd())
 
-	// Create Cobra's completion command before adding the install
-	// subcommand.
 	root.InitDefaultCompletionCmd()
 	for _, c := range root.Commands() {
 		if c.Name() == "completion" {
