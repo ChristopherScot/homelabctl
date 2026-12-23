@@ -46,7 +46,7 @@ const Schema = `{
       "examples": ["America/New_York"]
     },
     "namespace": { "type": "string", "description": "Defaults to the service name." },
-    "replicas": { "type": "integer", "minimum": 1, "default": 1 },
+    "replicas": { "type": "integer", "minimum": 1, "default": 1, "description": "Number of pods to run. With scaleToZero, this sets the maximum." },
     "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 3000 },
     "hardened": {
       "type": "boolean",
@@ -156,6 +156,15 @@ const Schema = `{
         "public": { "type": "boolean", "description": "Set true to use the internet-facing controller. Hosts stay on the LAN by default and can override this setting individually." },
         "authelia": { "type": "boolean", "description": "Require Authelia authentication for all hosts. They must all use the LAN controller because the sign-in host resolves on the LAN." },
         "path": { "type": "string", "pattern": "^/", "description": "URL prefix, defaulting to /. With /api, nginx forwards /api/pokemon to the service as /pokemon." }
+      }
+    },
+    "scaleToZero": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Route requests through the KEDA HTTP interceptor and scale idle services to zero. Set ingress.path to / or omit it. The service needs an ingress. If your manifests restrict incoming traffic to these pods, allow the keda namespace on the container port. Leave scale-to-zero.yaml and kustomization.yaml unmodified. Render rejects patches and overrides that set the Deployment replica count or bypass the interceptor in generated Ingresses.",
+      "properties": {
+        "idleSeconds": { "type": "integer", "minimum": 1, "default": 900, "description": "Seconds without a request before the service scales back to zero." },
+        "wakingPage": { "type": "string", "description": "Name of a UTF-8 HTML file beside config.yaml. The interceptor serves it with a Refresh header while a pod starts. Omit it to let the request wait for a ready pod." }
       }
     },
     "probes": {

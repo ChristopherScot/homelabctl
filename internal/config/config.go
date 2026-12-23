@@ -50,7 +50,8 @@ type Config struct {
 	TimeZone string `yaml:"timeZone,omitempty"`
 
 	Namespace string `yaml:"namespace,omitempty"`
-	Replicas  int    `yaml:"replicas,omitempty"`
+	// Replicas sets the pod count. With ScaleToZero it sets the maximum.
+	Replicas int `yaml:"replicas,omitempty"`
 
 	Image     Image               `yaml:"image,omitempty"`
 	Port      int                 `yaml:"port,omitempty"`
@@ -59,6 +60,10 @@ type Config struct {
 	Ingress   *Ingress            `yaml:"ingress,omitempty"`
 	Probes    *Probes             `yaml:"probes,omitempty"`
 	Resources *Resources          `yaml:"resources,omitempty"`
+
+	// ScaleToZero routes requests through KEDA so an idle service can
+	// scale down to zero pods. Omit the block for a fixed replica count.
+	ScaleToZero *ScaleToZero `yaml:"scaleToZero,omitempty"`
 
 	// Hardened runs the container as UID 65532 with a read-only root
 	// filesystem and a writable /tmp. It defaults to true.
@@ -82,14 +87,15 @@ type Config struct {
 	// [DefaultMinVersion]. An explicit env entry takes precedence.
 	MinVersion string `yaml:"minVersion,omitempty"`
 
-	// Patches maps a resource kind to a YAML fragment for each matching
-	// generated document. Mappings merge by key. A patched list replaces
-	// the generated list in full, including containers.
+	// Patches maps a resource kind to a YAML fragment. Mappings merge by
+	// key. A patched list replaces the whole list, including containers.
+	// With ScaleToZero, a Service patch affects only the app's Service.
 	Patches map[string]string `yaml:"patches,omitempty"`
 
 	// Overrides maps a generated filename to its replacement. Use Patches
-	// for smaller changes so the file still picks up updates to generated
-	// defaults.
+	// for smaller changes to retain updates to generated defaults.
+	// ScaleToZero forbids both patches and overrides for scale-to-zero.yaml
+	// and kustomization.yaml.
 	Overrides map[string]string `yaml:"overrides,omitempty"`
 
 	// Manifests lists files beside config.yaml, such as a PVC or a CNPG
@@ -428,6 +434,21 @@ type Resources struct {
 	MemoryLimit   string `yaml:"memoryLimit,omitempty"`
 }
 
+// ScaleToZero configures the KEDA HTTP interceptor. The service's
+// replicas setting caps the number of pods KEDA can start.
+type ScaleToZero struct {
+	// IdleSeconds sets the cooldown before KEDA scales down to zero.
+	IdleSeconds int `yaml:"idleSeconds,omitempty"`
+
+	// WakingPage names an HTML file beside config.yaml. While the pod
+	// starts, the interceptor serves this page with a Refresh header.
+	// Without a page, the request waits for a ready pod.
+	WakingPage string `yaml:"wakingPage,omitempty"`
+}
+
+// DefaultIdleSeconds keeps the service running for 15 minutes after use.
+const DefaultIdleSeconds = 900
+
 // Workload kinds for generated Kubernetes manifests.
 const (
 	KindService = "service"
@@ -537,6 +558,10 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Resources.MemoryLimit == "" {
 		c.Resources.MemoryLimit = limit
+	}
+	// Setting this in Defaults would enable scaling for every service.
+	if c.ScaleToZero != nil && c.ScaleToZero.IdleSeconds == 0 {
+		c.ScaleToZero.IdleSeconds = DefaultIdleSeconds
 	}
 }
 
@@ -681,6 +706,25 @@ func (c Config) Validate() error {
 					add("ingress.authelia cannot cover %s, which is public: the auth host resolves on the LAN only, so off-LAN requests would dead-end", h.Name)
 				}
 			}
+		}
+	}
+	if s := c.ScaleToZero; s != nil {
+		switch {
+		case c.IsCronJob():
+			add("scaleToZero is for a long-running service; a cronjob already runs only when scheduled")
+		case c.Ingress == nil:
+			add("scaleToZero needs an ingress: a sleeping service is woken by a request arriving through the KEDA interceptor, and only the Ingress sends it there")
+		case c.Ingress.Path != "" && c.Ingress.Path != "/":
+			// nginx strips the prefix before KEDA can use it to distinguish
+			// services on the same host.
+			add("scaleToZero cannot be combined with ingress.path %q: the KEDA interceptor sees the path after nginx strips the prefix, so it could not tell this service's requests from another's on the same host", c.Ingress.Path)
+		}
+		if s.IdleSeconds < 0 {
+			add("scaleToZero.idleSeconds cannot be negative; got %d", s.IdleSeconds)
+		}
+		// filepath.Base also accepts the directory names "." and "..".
+		if p := s.WakingPage; p != "" && (p != filepath.Base(p) || p == "." || p == "..") {
+			add("scaleToZero.wakingPage %q must be a file in the service directory, not a path", p)
 		}
 	}
 	if len(errs) > 0 {

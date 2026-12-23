@@ -1074,18 +1074,23 @@ func TestEveryDeclaredTemplateResolves(t *testing.T) {
 	}
 }
 
-// Checking committed manifests alone cannot reveal a config change. Both Go
-// service workflows render again and compare deploy/ with Git.
+// A valid manifest can still be stale. Go and Node service workflows
+// render the config and compare tracked files under deploy/ with Git.
 func TestWorkflowsCheckManifestsAgainstConfig(t *testing.T) {
-	r, err := Get("go-service")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
-		name string
-		spec bool
-	}{{"spec-first", true}, {"specless", false}} {
+		name    string
+		runtime string
+		spec    bool
+	}{
+		{"go-service spec-first", "go-service", true},
+		{"go-service specless", "go-service", false},
+		{"node-service", "node-service", false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
+			r, err := Get(tc.runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
 			p := testParams()
 			p.Spec = tc.spec
 			wf := r.Artifacts(p).Workflow

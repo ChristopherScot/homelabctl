@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -72,7 +73,7 @@ func manifestPath(name string) string {
 // available.
 func Files(c *config.Config) []string {
 	paths := make([]string, 0, 8)
-	for _, f := range selectedFiles(c) {
+	for _, f := range selectedFiles(c, Source{}) {
 		paths = append(paths, f.path)
 	}
 	for _, name := range c.Manifests {
@@ -90,7 +91,8 @@ type selected struct {
 
 // selectedFiles chooses the generated resources for both [Files] and [All].
 // They add the Kustomization and ApplicationSet input after the resource list.
-func selectedFiles(c *config.Config) []selected {
+// Only All needs src because Files never calls the render functions.
+func selectedFiles(c *config.Config, src Source) []selected {
 	var out []selected
 	if c.IsCronJob() {
 		out = append(out, selected{"cronjob.yaml", cronJob})
@@ -104,6 +106,9 @@ func selectedFiles(c *config.Config) []selected {
 	if c.Ingress != nil {
 		out = append(out, selected{"ingress.yaml", func(c *config.Config, _ string) string { return ingress(c) }})
 	}
+	if c.ScaleToZero != nil {
+		out = append(out, selected{ScaleToZeroFile, func(c *config.Config, _ string) string { return scaleToZero(c, src.WakingPage) }})
+	}
 	return out
 }
 
@@ -112,6 +117,14 @@ func selectedFiles(c *config.Config) []selected {
 // output or skip a failed patch.
 func All(c *config.Config, src Source) ([]Output, error) {
 	imageRef := imageRef(c)
+	if s := c.ScaleToZero; s != nil && s.WakingPage != "" && src.WakingPage == "" {
+		// An empty page would silently disable the startup response.
+		return nil, fmt.Errorf("scaleToZero.wakingPage %q is empty or was not read", s.WakingPage)
+	}
+	if s := c.ScaleToZero; s != nil && !utf8.ValidString(src.WakingPage) {
+		// yaml.v3 would encode non-UTF-8 text as !!binary.
+		return nil, fmt.Errorf("scaleToZero.wakingPage: %s is not UTF-8; save it as UTF-8", s.WakingPage)
+	}
 	var out []Output
 	var err error
 	add := func(path, body string) {
@@ -126,7 +139,13 @@ func All(c *config.Config, src Source) ([]Output, error) {
 		out = append(out, Output{Path: path, Body: body})
 	}
 
-	for _, f := range selectedFiles(c) {
+	for _, f := range selectedFiles(c, src) {
+		if f.path == ScaleToZeroFile {
+			// Keep application patches and overrides away from KEDA.
+			// Otherwise a Service patch would also change its alias.
+			out = append(out, Output{Path: f.path, Body: f.body(c, imageRef)})
+			continue
+		}
 		add(f.path, f.body(c, imageRef))
 	}
 	// Copy user manifests outside add so patches and overrides cannot
@@ -150,6 +169,13 @@ func All(c *config.Config, src Source) ([]Output, error) {
 			return nil, err
 		}
 		out = append(out, Output{Path: manifestPath(name), Body: body})
+	}
+	// Report a failed patch before checking the incomplete file set.
+	if err != nil {
+		return nil, err
+	}
+	if err := scaleToZeroHolds(c, out, src.Manifests); err != nil {
+		return nil, err
 	}
 
 	add("kustomization.yaml", kustomization(c, out))
@@ -277,9 +303,9 @@ func resourceNames(out []Output) []string {
 // skips the app.
 func kustomization(c *config.Config, out []Output) string {
 	var b strings.Builder
-	b.WriteString("# Required: argocd-image-updater writes the image digest into the\n")
-	b.WriteString("# `images:` block below. Without this file the app renders as a plain\n")
-	b.WriteString("# Directory and image automation silently skips it.\n")
+	b.WriteString("# Argo CD uses this Kustomization to apply the image digest that\n")
+	b.WriteString("# Image Updater records on the live Application. This file\n")
+	b.WriteString("# keeps the latest tag between builds.\n")
 	b.WriteString("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n")
 	for _, n := range resourceNames(out) {
 		fmt.Fprintf(&b, "  - %s\n", n)
@@ -303,8 +329,7 @@ metadata:
     app: %s
     team: %s
 spec:
-  replicas: %d
-  # Allow one extra pod during rollout so a single replica can stay available.
+%s  # Allow one extra pod during rollout so a single replica can stay available.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -330,7 +355,7 @@ spec:
           image: %s
           ports:
             - containerPort: %d
-`, c.Name, c.Namespace, c.Name, c.Team, c.Replicas, c.Name, metricsAnnotations(c), c.Name, c.Team, serviceAccountName(c), c.Name, imageRef, c.Port)
+`, c.Name, c.Namespace, c.Name, c.Team, replicas(c), c.Name, metricsAnnotations(c), c.Name, c.Team, serviceAccountName(c), c.Name, imageRef, c.Port)
 
 	b.WriteString(containerBody(c, "          "))
 	// Poll readiness more often so the Service can stop sending traffic to
@@ -360,6 +385,16 @@ spec:
 `)
 	}
 	return b.String()
+}
+
+// replicas omits the field when KEDA controls the Deployment.
+func replicas(c *config.Config) string {
+	if c.ScaleToZero != nil {
+		return "  # The ScaledObject in " + ScaleToZeroFile + " controls replicas.\n" +
+			"  # Setting the count here lets Argo CD reset it on sync.\n" +
+			"  # Set the maximum in config.yaml instead.\n"
+	}
+	return fmt.Sprintf("  replicas: %d\n", c.Replicas)
 }
 
 // serviceAccountName sets the pod's account to the one bound to its Vault
@@ -573,6 +608,10 @@ func indentBlock(s, pad string) string {
 	return b.String()
 }
 
+// servicePort is the Service port used by the Ingress or InterceptorRoute.
+// The container listens on the target port from config.yaml.
+const servicePort = 80
+
 func service(c *config.Config) string {
 	return fmt.Sprintf(`apiVersion: v1
 kind: Service
@@ -583,9 +622,9 @@ spec:
   selector:
     app: %s
   ports:
-    - port: 80
+    - port: %d
       targetPort: %d
-`, c.Name, c.Namespace, c.Name, c.Port)
+`, c.Name, c.Namespace, c.Name, servicePort, c.Port)
 }
 
 // ESOAPIVersion is the API version for both SecretStore and ExternalSecret.
@@ -773,6 +812,10 @@ metadata:
 	if prefix := c.Ingress.Path; prefix != "" && prefix != "/" {
 		rulePath, pathType = prefix+"(/|$)(.*)", "ImplementationSpecific"
 	}
+	backend, port := c.Name, servicePort
+	if c.ScaleToZero != nil {
+		backend, port = interceptorAlias(c), interceptorPort
+	}
 	for _, h := range hosts {
 		fmt.Fprintf(&b, `    - host: %s
       http:
@@ -781,10 +824,10 @@ metadata:
             pathType: %s
             backend:
               service:
-                name: %s
+%s                name: %s
                 port:
-                  number: 80
-`, h.Name, rulePath, pathType, c.Name)
+                  number: %d
+`, h.Name, rulePath, pathType, backendComment(c), backend, port)
 	}
 	return b.String()
 }
@@ -798,6 +841,9 @@ type Source struct {
 	// Manifests maps each base filename in config.Manifests to its
 	// contents.
 	Manifests map[string]string
+
+	// WakingPage holds the HTML read from the configured file.
+	WakingPage string
 }
 
 // appPath appends the service name to deployDir. An empty deployDir yields an
