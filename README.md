@@ -79,8 +79,9 @@ the download, check the source and follow
 
 Run `homelabctl completion install zsh` or `homelabctl completion install bash`.
 Pass `--file` to choose a different startup file. For fish,
-`homelabctl completion install fish` creates the completion directory
-and prints the command to write the script.
+`homelabctl completion install fish` creates the completion directory,
+prints the command to stderr and exits with status 1. Run the printed
+command to write the script.
 
 ### Updates
 
@@ -549,8 +550,8 @@ contents would change, it shows a diff and asks before replacing it.
 If selected, `kustomization.yaml` and `argocd.json` are rewritten without
 a diff or per-file prompt. `--yes` skips all confirmation prompts.
 
-An unknown path lists eligible files. Save local edits first. You can
-overwrite `main.go` and `scaffold_test.go`, but the template list excludes
+An unknown path lists eligible files. In Go projects the list includes
+`main.go` and `scaffold_test.go`, so save local edits first. It excludes
 `config.yaml`, `openapi.yml`, `server.go`, `go.mod` and `go.sum`.
 
 Check the rest of the diff too. Service projects refresh

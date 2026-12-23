@@ -106,7 +106,8 @@ macOS download checks.
 `completion.go` can add a hook to `~/.bashrc` or `~/.zshrc`. Pass
 `bash` or `zsh` after `install`, or use `--file` for another startup file.
 For fish, `mytool completion install fish` creates the completion
-directory and exits with instructions for writing the script.
+directory, prints the setup command to stderr and exits with status 1.
+Run that command to write the script.
 
 ## Automatic updates
 

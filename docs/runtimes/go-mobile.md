@@ -72,8 +72,9 @@ installs the desktop dependencies on Ubuntu and sets
 
 ## Building an APK
 
-Point `ANDROID_HOME` at the SDK. CI uses Android platform 34, build tools
-34.0.0 and NDK 26.1.10909125. The [Gio Android guide](https://gioui.org/doc/install/android)
+Point `ANDROID_HOME` at the SDK. CI installs Android platform 34, build
+tools 34.0.0 and NDK 26.1.10909125. The build can pick newer versions
+already installed on the runner. The [Gio Android guide](https://gioui.org/doc/install/android)
 mentions Java 8. Use JDK 17 to match the workflow's SDK tools.
 Install Python 3 and put the directory where `go install` writes binaries
 on your `PATH`.
