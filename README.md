@@ -561,7 +561,9 @@ the project directory to adopt selected templates.
 In a monorepo, run this in `services/hello/` and omit `--parent-repo`.
 Combining that flag with `--overwrite` targets the matching checkout
 root or the supplied directory itself. Workflow paths then reach two
-levels above that directory and can leave the checkout.
+levels above that directory and can leave the checkout. Update
+monorepo workflows by hand at the repository root. Without
+`--parent-repo`, `init` looks for workflows under the service itself.
 
 ```sh
 homelabctl init hello --overwrite Dockerfile,Makefile
