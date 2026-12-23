@@ -219,9 +219,12 @@ Two more things worth knowing. The consumer's workflow needs the API
 service in both its `push` and `pull_request` `paths:` filters, or a
 spec change skips the job that would have caught it - and `vite build`
 does not typecheck, so the typecheck that `make test` runs is the
-only thing that catches a renamed field. And `vite build --watch` does
-not see edits made through the symlink, so restart the dev server after
-a regen.
+only thing that catches a renamed field.
+
+`homelabctl regen` on the API rewrites the client's TypeScript but not
+its `dist/`, which is what this service imports, so run `make client`
+here after a regen. A running `npm run dev` or `npm run dev:fast`
+restarts on the rebuilt client.
 
 ## Deploying
 
