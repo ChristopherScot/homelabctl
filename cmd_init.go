@@ -440,7 +440,7 @@ func printTrustCommand(w io.Writer, o initOpts, name string) {
 	fmt.Fprintf(w, "      npm trust github @%s/%s-client \\\n", strings.ToLower(o.owner), name)
 	fmt.Fprintf(w, "        --file publish.yaml --repo %s/%s --allow-publish\n",
 		o.owner, publishRepo(o))
-	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. Run publish.yaml on each new tag.")
+	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. Run publish.yaml on a tag that points to the release commit.")
 }
 
 // publishRepo returns the repository that runs the publish workflow.
