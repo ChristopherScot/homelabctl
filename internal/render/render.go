@@ -421,8 +421,10 @@ func metricsAnnotations(c *config.Config) string {
 			fmt.Sprintf(`        k8s.grafana.com/metrics.portNumber: "%d"`, c.Port))
 	}
 
-	// The kubelet resolves Secret values at container startup. Name the
-	// Secrets for Reloader so a rotation can trigger a restart.
+	// Containers read these values at startup. This annotation lists
+	// the Secrets, but Reloader v1.4.16 looks for a different key by
+	// default (secret.reloader.stakater.com/reload). Verify the rollout
+	// after rotation.
 	if names := reloadSecrets(c); len(names) > 0 {
 		lines = append(lines, fmt.Sprintf(
 			`        reloader.stakater.com/secret-reload-on-change: %q`,
