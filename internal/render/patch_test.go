@@ -7,9 +7,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// The reason patches exist: a whole-file override opts a service out of
-// every future convention change for that file, silently and permanently.
-// A patch must leave the generated base intact.
 func TestPatchKeepsGeneratedConventions(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{
@@ -29,7 +26,6 @@ func TestPatchKeepsGeneratedConventions(t *testing.T) {
 	if !strings.Contains(dep, "replicas: 3") {
 		t.Errorf("patch did not apply:\n%s", dep)
 	}
-	// Every one of these would be lost under a whole-file override.
 	for _, convention := range []string{
 		"seccompProfile", "runAsNonRoot", "readOnlyRootFilesystem",
 		"maxUnavailable", "terminationGracePeriodSeconds",
@@ -41,8 +37,6 @@ func TestPatchKeepsGeneratedConventions(t *testing.T) {
 	}
 }
 
-// Nested maps merge rather than replace, or adding one annotation would
-// drop the ones the tool generates.
 func TestPatchMergesNestedMapsRatherThanReplacing(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{
@@ -65,8 +59,6 @@ func TestPatchMergesNestedMapsRatherThanReplacing(t *testing.T) {
 	}
 }
 
-// A patch naming a kind the service never generates applies to nothing; a
-// typo must not pass silently.
 func TestUnknownPatchKindIsRejected(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{"Deploymnet": "spec:\n  replicas: 3\n"}
@@ -74,7 +66,6 @@ func TestUnknownPatchKindIsRejected(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Deploymnet") {
 		t.Fatalf("All() = %v, want an error naming the unknown kind", err)
 	}
-	// The message should say what IS available.
 	if !strings.Contains(err.Error(), "Deployment") {
 		t.Errorf("error should list the valid kinds: %v", err)
 	}
@@ -88,7 +79,6 @@ func TestMalformedPatchIsReported(t *testing.T) {
 	}
 }
 
-// A cron job is patchable by its own kind, not by Deployment.
 func TestPatchAppliesToCronJobKind(t *testing.T) {
 	c := base()
 	c.Kind = config.KindCronJob
@@ -105,10 +95,7 @@ func TestPatchAppliesToCronJobKind(t *testing.T) {
 	}
 }
 
-// A patch must change only what it names. Decoding to map[string]any and
-// re-marshalling rewrites the whole document alphabetically at a different
-// indent, which turns a one-line patch into a hundred-line diff and makes
-// patched services unreviewable in git.
+// A map round trip used to reorder the entire manifest for a one-line patch.
 func TestPatchPreservesSurroundingFormatting(t *testing.T) {
 	before := findOutput(t, mustConfig(t, base()), "deployment.yaml")
 
@@ -129,8 +116,6 @@ func TestPatchPreservesSurroundingFormatting(t *testing.T) {
 	}
 }
 
-// Every file ends with a newline; a patched one used to lose it, which
-// shows up as a spurious "\ No newline at end of file" in every review.
 func TestPatchedOutputKeepsTrailingNewline(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{"Deployment": "spec:\n  replicas: 2\n"}
@@ -139,9 +124,6 @@ func TestPatchedOutputKeepsTrailingNewline(t *testing.T) {
 	}
 }
 
-// Kubernetes accepts a duplicated env var and silently keeps the last one,
-// so a config setting PORT explicitly used to get it twice with the
-// generated value winning.
 func TestExplicitPortEnvIsNotDuplicated(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{"PORT": config.EnvLiteral("3000")}
@@ -151,8 +133,6 @@ func TestExplicitPortEnvIsNotDuplicated(t *testing.T) {
 	}
 }
 
-// An explicit value must win over the generated default rather than being
-// silently discarded.
 func TestExplicitEnvOverridesGeneratedDefault(t *testing.T) {
 	c := base()
 	c.Env = map[string]config.EnvValue{"PORT": config.EnvLiteral("9999")}
@@ -165,9 +145,6 @@ func TestExplicitEnvOverridesGeneratedDefault(t *testing.T) {
 	}
 }
 
-// Deployment and CronJob are the same container; a second hand-rolled copy
-// of the spec is how PORT came to be duplicated in one shape and not the
-// other.
 func TestWorkloadShapesShareContainerSpec(t *testing.T) {
 	for _, field := range []string{"- name: PORT", "allowPrivilegeEscalation: false", "readOnlyRootFilesystem: true"} {
 		if body := findOutput(t, mustConfig(t, base()), "deployment.yaml"); !strings.Contains(body, field) {
@@ -198,9 +175,6 @@ func findOutput(t *testing.T, c *config.Config, name string) string {
 	return ""
 }
 
-// A config that omits `port` used to render containerPort: 0,
-// targetPort: 0 and probes against port 0 - manifests that apply cleanly
-// and describe a pod that can never pass a readiness check.
 func TestServiceWithoutPortGetsTheDefault(t *testing.T) {
 	c := base()
 	c.Port = 0
@@ -215,8 +189,6 @@ func TestServiceWithoutPortGetsTheDefault(t *testing.T) {
 	}
 }
 
-// A cronjob has no Service and no port, so it must not be annotated for
-// scraping - that pointed Alloy at port 0.
 func TestCronJobIsNotAnnotatedForScraping(t *testing.T) {
 	c := base()
 	c.Port = 0
@@ -232,9 +204,6 @@ func TestCronJobIsNotAnnotatedForScraping(t *testing.T) {
 	}
 }
 
-// All must refuse a bad patch rather than return manifests with the patch
-// silently dropped. There used to be a second entry point that returned
-// exactly that, and init used it.
 func TestAllRefusesRatherThanEmittingUnpatchedManifests(t *testing.T) {
 	c := base()
 	c.Patches = map[string]string{"Deployment": "spec:\n  replicas: [unclosed"}

@@ -14,9 +14,6 @@ func TestSchemaIsValidJSON(t *testing.T) {
 	}
 }
 
-// The schema is hand-maintained, so it can drift from the struct. A field
-// the struct accepts but the schema omits gets flagged as an unknown key
-// in the editor - the opposite of the point.
 func TestSchemaCoversConfig(t *testing.T) {
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(Schema), &raw); err != nil {
@@ -32,7 +29,7 @@ func TestSchemaCoversConfig(t *testing.T) {
 		tag := tt.Field(i).Tag.Get("yaml")
 		name := strings.Split(tag, ",")[0]
 		if name == "" || name == "-" {
-			continue // not settable from YAML
+			continue
 		}
 		if _, ok := props[name]; !ok {
 			t.Errorf("config field %q is accepted from YAML but missing from Schema", name)

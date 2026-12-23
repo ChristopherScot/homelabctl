@@ -12,8 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// sleepy is a service with a LAN host and a public one, which render as
-// two Ingresses - both of which must reach the interceptor.
 func sleepy() *config.Config {
 	c := base()
 	c.Runtime = "node-service"
@@ -26,7 +24,6 @@ func sleepy() *config.Config {
 	return c
 }
 
-// decodeAll decodes every document in a rendered file.
 func decodeAll(t *testing.T, body string) []map[string]any {
 	t.Helper()
 	var out []map[string]any
@@ -46,7 +43,6 @@ func decodeAll(t *testing.T, body string) []map[string]any {
 	}
 }
 
-// objects is every rendered Kubernetes object of one kind.
 func objects(t *testing.T, outs []Output, kind string) []map[string]any {
 	t.Helper()
 	var found []map[string]any
@@ -72,8 +68,7 @@ func only(t *testing.T, outs []Output, kind string) map[string]any {
 	return found[0]
 }
 
-// dig walks nested maps and lists: a string key indexes a map, an int a
-// list.
+// dig follows string keys in maps and integer indexes in lists.
 func dig(t *testing.T, v any, path ...any) any {
 	t.Helper()
 	for _, p := range path {
@@ -104,8 +99,7 @@ func file(outs []Output, path string) (string, bool) {
 	return "", false
 }
 
-// A replica count in the Deployment is one Argo re-applies on every
-// sync, so KEDA's zero would never hold. The ceiling is still replicas.
+// A fixed replica count lets Argo CD undo KEDA's scaling decisions.
 func TestScaleToZeroLeavesTheReplicaCountToKEDA(t *testing.T) {
 	c := sleepy()
 	c.Replicas = 2
@@ -141,9 +135,6 @@ func TestScaleToZeroLeavesTheReplicaCountToKEDA(t *testing.T) {
 	}
 }
 
-// Every host must reach the interceptor and be routed by it. A host that
-// skipped it would never wake the app; one the InterceptorRoute did not
-// list would reach the interceptor and still not wake it.
 func TestScaleToZeroRoutesEveryHostThroughTheInterceptor(t *testing.T) {
 	outs := mustAll(t, mustConfig(t, sleepy()))
 
@@ -184,7 +175,6 @@ func TestScaleToZeroRoutesEveryHostThroughTheInterceptor(t *testing.T) {
 	}
 }
 
-// Without the option, nothing about the service changes.
 func TestWithoutScaleToZeroTheServiceIsAlwaysOn(t *testing.T) {
 	c := sleepy()
 	c.ScaleToZero = nil
@@ -203,8 +193,6 @@ func TestWithoutScaleToZeroTheServiceIsAlwaysOn(t *testing.T) {
 	}
 }
 
-// The page reaches the browser exactly as written, whatever shape its
-// whitespace takes.
 func TestWakingPageIsServedVerbatim(t *testing.T) {
 	for _, tc := range []struct{ name, page string }{
 		{"ordinary", "<!doctype html>\n<html>\n  <body>waking</body>\n</html>\n"},
@@ -242,7 +230,6 @@ func TestWakingPageIsServedVerbatim(t *testing.T) {
 	}
 }
 
-// No page, no placeholder: the interceptor holds the request instead.
 func TestNoWakingPageRendersNoPlaceholder(t *testing.T) {
 	outs := mustAll(t, mustConfig(t, sleepy()))
 	if cms := objects(t, outs, "ConfigMap"); len(cms) != 0 {
@@ -261,9 +248,6 @@ func TestAWakingPageThatWasNotReadIsAnError(t *testing.T) {
 	}
 }
 
-// With the Ingress on the interceptor, every request reaches the pod
-// from the keda namespace. A policy that admits only nginx refuses all of
-// them while everything applies cleanly.
 func TestScaleToZeroNeedsTheServicesNetworkPolicyToAdmitKEDA(t *testing.T) {
 	const head = `apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -350,8 +334,6 @@ spec:
 	}
 }
 
-// The same policy is fine for a service that never sleeps: nginx is
-// what reaches it.
 func TestAlwaysOnServicesKeepTheirNetworkPolicyAsWritten(t *testing.T) {
 	c := sleepy()
 	c.ScaleToZero = nil
@@ -372,11 +354,6 @@ spec:
 	}
 }
 
-// Only a networking.k8s.io/v1 NetworkPolicy is read as one. Anything
-// else among the manifests is someone else's shape: a resource whose
-// spec happens to have an ingress field must not stop the render, and
-// another engine's NetworkPolicy must not pass for one that admits
-// everything.
 func TestTheNetworkPolicyCheckReadsOnlyNetworkPolicies(t *testing.T) {
 	const nginxOnly = `apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -446,9 +423,6 @@ spec:
 	}
 }
 
-// The pods the check protects are the ones the Deployment will make, as
-// patched: a label added by a patch can be the one a policy selects them
-// by.
 func TestTheNetworkPolicyCheckSeesPatchedPodLabels(t *testing.T) {
 	c := sleepy()
 	c.Patches = map[string]string{"Deployment": `spec:
@@ -481,14 +455,8 @@ spec:
 	}
 }
 
-// Patches and overrides adjust generated files, and scale-to-zero has
-// invariants they could silently break: the interceptor alias must stay
-// an ExternalName Service, nothing may pin the replica count KEDA owns,
-// and every Ingress backend must stay the interceptor. scale-to-zero.yaml
-// takes no patches or override at all; a patch or override elsewhere that
-// breaks an invariant is refused.
 func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
-	// With a waking page, so a ConfigMap exists only in scale-to-zero.yaml.
+	// Add a startup page so only scale-to-zero.yaml has a ConfigMap.
 	sleepyWithPage := func() *config.Config {
 		c := sleepy()
 		c.ScaleToZero.WakingPage = "waking.html"
@@ -577,9 +545,6 @@ func TestPatchesAndOverridesCannotUndoScaleToZero(t *testing.T) {
 	}
 }
 
-// Two sleeping services can share a namespace. Each owns its own alias,
-// so neither Argo Application can prune the other's route to the
-// interceptor.
 func TestEachServiceOwnsItsInterceptorAlias(t *testing.T) {
 	alias := func(name string) (string, string) {
 		c := sleepy()
@@ -605,8 +570,6 @@ func TestEachServiceOwnsItsInterceptorAlias(t *testing.T) {
 }
 
 func TestAFailedPatchIsReportedAsItself(t *testing.T) {
-	// A failed patch stops the render partway, so the scale-to-zero check
-	// would see files missing and blame them instead.
 	for _, kind := range []string{"Service", "Deployment"} {
 		t.Run(kind, func(t *testing.T) {
 			c := sleepy()
@@ -620,8 +583,6 @@ func TestAFailedPatchIsReportedAsItself(t *testing.T) {
 }
 
 func TestTheWakingPageMustBeUTF8(t *testing.T) {
-	// Checked where it is encoded: yaml.v3 writes bytes that are not
-	// UTF-8 as !!binary, and the page would be served as base64.
 	c := sleepy()
 	c.ScaleToZero.WakingPage = "waking.html"
 	_, err := All(mustConfig(t, c), Source{WakingPage: "caf\xe9\n"})

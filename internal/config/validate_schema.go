@@ -12,10 +12,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// compiled is the parsed Schema. Compiling it costs a few milliseconds
-// and the schema never changes at runtime, so do it once rather than per
-// Load - and panic on failure, since a malformed Schema is a build-time
-// mistake that TestSchemaCompiles catches.
 var compiled = mustCompileSchema()
 
 func mustCompileSchema() *jsonschema.Schema {
@@ -36,35 +32,17 @@ func mustCompileSchema() *jsonschema.Schema {
 
 const schemaFile = "config.schema.json"
 
-// printer renders a validation kind's message. The library takes a
-// *message.Printer and dereferences it, so nil panics - it wants a real
-// one even when there is nothing to localize.
+// LocalizedString needs a non-nil printer even for English messages.
 var printer = message.NewPrinter(language.English)
 
-// validateAgainstSchema checks the raw YAML against Schema before it is
-// decoded into a Config.
-//
-// The point is that the schema is no longer only documentation for an
-// editor. Every constraint it states - the name pattern, replicas'
-// minimum, port's range, the kind enum, additionalProperties false at
-// every level - is now enforced by the CLI too, so the editor and the
-// tool cannot disagree about what a valid config is.
-//
-// It runs on the raw document rather than the decoded struct because a
-// constraint like `minimum: 1` is meaningless after defaulting: by then
-// an omitted field and a rejected one look identical. Validate() still
-// owns everything a schema cannot express - the cross-field rules, like
-// a cronjob requiring a schedule and refusing an ingress.
 func validateAgainstSchema(b []byte) error {
 	var doc any
 	if err := yaml.Unmarshal(b, &doc); err != nil {
-		// Malformed YAML is reported by the decoder in Load, with better
-		// position information than this would give.
+		// Let Load report the syntax error with its location.
 		return nil
 	}
 	if doc == nil {
-		// An empty file. Validate reports the missing required fields by
-		// name, which is more useful than a schema's "missing property".
+		// For empty input, Validate lists the missing fields by name.
 		return nil
 	}
 
@@ -79,16 +57,7 @@ func validateAgainstSchema(b []byte) error {
 	return fmt.Errorf("invalid config:\n%s", strings.Join(schemaProblems(ve), "\n"))
 }
 
-// schemaProblems flattens the validation tree into one sorted line per
-// problem, so a config with three mistakes reports three lines instead
-// clarifyBound rewrites the library's phrasing for a range violation.
-//
-// A `minimum: 1` failure prints "minimum: got -1, want 1", which reads
-// as "1 is the only valid value". It is not - replicas: 2 is fine, and
-// somebody checking that wording goes looking for a constraint that
-// does not exist.
-//
-// Only the wording changes; the schema decides what is valid.
+// A minimum of one replica can read as exactly one in the default error.
 func clarifyBound(msg string) string {
 	switch {
 	case strings.HasPrefix(msg, "minimum: "):
@@ -99,7 +68,6 @@ func clarifyBound(msg string) string {
 	return msg
 }
 
-// of the nested causes the library returns.
 func schemaProblems(ve *jsonschema.ValidationError) []string {
 	var out []string
 	var walk func(*jsonschema.ValidationError)

@@ -7,29 +7,9 @@ import (
 	"strings"
 )
 
-// Token finds a Vault token the way every other Vault-aware tool does,
-// so a person who can already use `vault` can use this without setting
-// anything up.
-//
-// In order:
-//
-//   - VAULT_TOKEN, for CI and scripts.
-//   - VAULT_TOKEN_FILE, for a token mounted somewhere else. Explicit
-//     beats ambient, so this is checked before the file below.
-//   - ~/.vault-token, which `vault login` writes. This is the one that
-//     matters for a human: they log in once, however their Vault is
-//     configured, and every tool picks it up.
-//
-// It deliberately shells out to nothing. This used to run
-// `op read op://Employee/homelab-vault-root/password`, which hardcoded
-// one person's 1Password account, vault name and item - and handed back
-// the ROOT token, so creating one service's role ran with sudo on every
-// path. Anyone else got "exit status 1".
-//
-// How the token is obtained is the operator's choice, not this tool's:
-// `vault login -method=oidc` if Vault has OIDC, userpass, a token from
-// a password manager exported into the environment. All of them end up
-// in one of the three places above.
+// Token checks VAULT_TOKEN, the file named by VAULT_TOKEN_FILE, then
+// ~/.vault-token (the default location for vault login). It skips empty tokens
+// and missing files. Other errors reading the explicit file stop the search.
 func Token() (string, error) {
 	if t := strings.TrimSpace(os.Getenv("VAULT_TOKEN")); t != "" {
 		return t, nil

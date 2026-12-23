@@ -2,8 +2,6 @@ package runtime
 
 import "testing"
 
-// An app id Android rejects fails at INSTALL time, on a phone, after
-// CI has published the APK - so it is worth pinning here.
 func TestAppID(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -12,10 +10,7 @@ func TestAppID(t *testing.T) {
 	}{
 		{"single repo", "github.com/owner/pokedex", "com.github.owner.pokedex"},
 		{"monorepo path", "github.com/owner/pokemon/services/dex", "com.github.owner.pokemon.services.dex"},
-		// A hyphen is legal in a repo name and not in a Java package
-		// segment, which is what an app id is.
 		{"hyphen becomes underscore", "github.com/owner/pokedex-tui", "com.github.owner.pokedex_tui"},
-		// Android rejects a segment starting with a digit.
 		{"leading digit is prefixed", "github.com/owner/2fa", "com.github.owner.a2fa"},
 		{"uppercase is lowered", "github.com/ChristopherScot/Pokemon", "com.github.christopherscot.pokemon"},
 	} {
@@ -28,8 +23,6 @@ func TestAppID(t *testing.T) {
 	}
 }
 
-// No module - a Config built in Go rather than decoded from a repo.
-// Android needs at least one dot, so a bare name gets a prefix.
 func TestAppIDWithoutAModule(t *testing.T) {
 	p := Params{Name: "pokedex"}
 	if got := p.AppID(); got != "app.pokedex" {

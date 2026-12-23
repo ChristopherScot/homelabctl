@@ -6,10 +6,6 @@ import (
 	"testing"
 )
 
-// The schema file is a cache of a constant, not service content, so a
-// stale copy must not survive. This is the case that motivated it: a
-// service scaffolded by an older homelabctl has a schema describing
-// fields the tool no longer has.
 func TestWriteSchemaReplacesAStaleCopy(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, SchemaFileName)

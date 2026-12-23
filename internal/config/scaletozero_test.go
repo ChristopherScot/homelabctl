@@ -12,8 +12,6 @@ ingress:
   hosts: [svc.example.com]
 `
 
-// The block's presence is the switch, and an empty one takes the default
-// idle time - so `scaleToZero: {}` is a complete opt-in.
 func TestScaleToZeroIsOptInAndDefaultsItsIdleTime(t *testing.T) {
 	if c := loadYAML(t, sleepyService); c.ScaleToZero != nil {
 		t.Fatalf("a config without scaleToZero sleeps: %+v", c.ScaleToZero)
@@ -37,7 +35,6 @@ func TestScaleToZeroTypoIsRejected(t *testing.T) {
 	}
 }
 
-// Each refusal names what scale-to-zero needs and this config lacks.
 func TestScaleToZeroRefusesConfigsItCannotWake(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, want string
@@ -61,7 +58,6 @@ func TestScaleToZeroRefusesConfigsItCannotWake(t *testing.T) {
 	}
 }
 
-// ingress.path "/" is the default spelled out, not a mount.
 func TestScaleToZeroAcceptsTheRootPath(t *testing.T) {
 	loadYAML(t, "name: svc\nteam: t\nruntime: node-service\ningress:\n  hosts: [svc.example.com]\n  path: /\nscaleToZero: {}\n")
 }
