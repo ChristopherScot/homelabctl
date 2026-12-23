@@ -184,26 +184,18 @@ spec change until it is released, and the pinned range drifts behind the
 spec without anything failing.
 
 The client has no runtime dependencies of its own - the generator
-vendors its fetch layer into the package - so there is nothing else to
-declare. npm does not install a symlinked package's dependencies, which
-would otherwise fail here naming a file in the OTHER service's
-directory.
+vendors its fetch layer into the package - and nothing else needs
+configuring. Node and vite resolve the client's imports from its own
+directory, not from this service's `node_modules`. So if the generator
+ever gives the client a dependency, the client's own `package.json`
+declares it - regen writes that file, so it is not one to edit by
+hand - and `scripts/build-clients.sh` installs it there with `npm ci`.
+Declaring it in this service would not help: it would not be found.
 
-One thing `file:` does need, which fails confusingly if missed:
-
-**Preserve symlinks in every resolver.** `resolve.preserveSymlinks: true`
-in each vite config - the SSR one and the browser one - AND
-`--preserve-symlinks` on any `node` script that runs TypeScript directly,
-such as `start` and `dev:fast`.
-
-Resolution otherwise follows the symlink to its real path, walks up from
-`../thatservice/clients/ts/` looking for `node_modules`, finds none, and
-fails. Node realpaths by default; the flag is what turns that off.
-
-Both halves fail silently in CI. Miss the vite side and the tests pass
-while the container build fails. Miss the node side and the tests still
-pass - vitest resolves through vite - while `npm start` is broken for
-anyone running it locally.
+That covers the generated client. `scripts/build-clients.sh` builds and
+installs only the `file:` packages that have a `build` script; a linked
+package without one, such as a shared utils package, gets nothing from
+it.
 
 The Dockerfile already supports it: the build context is the REPOSITORY
 root, so the sibling directory is visible, and vite inlines the client
@@ -228,20 +220,23 @@ Two more things worth knowing. The consumer's workflow needs the API
 service in both its `push` and `pull_request` `paths:` filters, or a
 spec change skips the job that would have caught it - and `vite build`
 does not typecheck, so the typecheck that `make test` runs is the
-only thing that catches a renamed field. And `vite build --watch` does
-not see edits made through the symlink, so restart the dev server after
-a regen.
+only thing that catches a renamed field.
 
-The generated client declares no runtime dependencies today, but if one
-ever appears it has to be declared here too, for the reason above. The
-build fails naming it -
+`homelabctl regen` on the API rewrites the client's TypeScript but not
+its `dist/`, which is what this service imports, so run `make client`
+here after a regen. A running `npm run dev` or `npm run dev:fast`
+restarts on the rebuilt client.
 
-```
-[vite]: Rollup failed to resolve import "x" from ".../clients/ts/index.js"
-```
-
-- so it is a rare, loud failure with a one-line fix, not something that
-ships broken.
+An older scaffold's `vite.config.ts` may still set
+`resolve.preserveSymlinks: true` - init writes that file once, and
+regen never rewrites it. Delete the `resolve` block. It makes vite
+resolve the client through `node_modules`, which vite's watcher
+ignores, so `npm run dev` keeps running the old client after
+`make client`. This page used to recommend more of the same, which a
+service may have added by hand: `preserveSymlinks` in any other vite
+config, and `--preserve-symlinks` on `node` scripts such as `start` and
+`dev:fast`. Remove those too - with the flag, `node --watch` does not
+restart on the rebuilt client either.
 
 ## Deploying
 
