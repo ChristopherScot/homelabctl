@@ -1,23 +1,18 @@
 {
   "compilerOptions": {
-    // Use tsc for type checks. Vite writes the production bundle.
     "noEmit": true,
 
-    // Use Node.js module resolution.
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "target": "es2023",
 
-    // Node strips types at load time. Flag syntax that needs a
-    // transformation, such as enums, and require explicit type imports.
+    // Node strips types but cannot run syntax that requires code generation,
+    // such as enums.
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    // Imports include the .ts extension so Node can open the source file.
     "allowImportingTsExtensions": true,
 
     "strict": true,
-    // Skip checking declaration files themselves. TypeScript still
-    // checks calls against the generated client's declarations.
     "skipLibCheck": true
   },
   "include": ["*.ts"],

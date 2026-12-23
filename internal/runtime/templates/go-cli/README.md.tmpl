@@ -17,17 +17,13 @@ make build                # writes ./{{ .BinaryName }}
 make run ARGS='version'   # run from source
 ```
 
-Put project-specific targets in `Makefile.local`. The Makefile includes it
-if it exists.
+Add your own targets in `Makefile.local`.
 
 ## Testing
 
-```sh
-make test
-```
-
-CI runs the same target. It checks for direct calls to `api.NewClient`
-outside tests and `api/`, runs `go vet`, then tests with the race detector.
+Run `make test` for the same checks as CI. It flags direct calls to
+`api.NewClient` outside tests and `api/`, runs `go vet` and tests with
+the race detector.
 
 ## Deploy
 
@@ -36,14 +32,13 @@ On `main`, CI checks GitHub Releases for {{ if .PathFilter }}`{{ .Name }}/v0.2.0
 If the release is missing, CI publishes archives for macOS and Linux
 on amd64 and arm64, along with `checksums.txt`.
 
-Released builds check for updates before running your command.
-After installing a newer release, the new binary runs with the same
-arguments, working directory and terminal streams. It inherits the
-environment, with a one-use marker to skip a second update check.
+Release builds check for updates at startup. Development builds skip the
+check. After an update the new binary restarts with your arguments,
+working directory, streams and environment. A one-use environment
+variable prevents a second check.
 
 The check times out after 5 seconds and the download after 2 minutes.
-If the automatic check, download or installation fails, the current
-binary reports the error on stderr and continues. If the restart fails,
-the command stops. Development builds skip updates.
+If the check, download or install fails, the current binary prints a
+warning to stderr and continues. A failed restart stops the command.
 
 To check without installing, run `{{ .Name }} update --check`.

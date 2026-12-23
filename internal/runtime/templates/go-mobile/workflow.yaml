@@ -1,13 +1,9 @@
-# Test and build the desktop app on Linux. Release the Android APK
-# and checksums on GitHub.
 name: {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # Keep both path lists in sync so PRs test the same changes as main.
-    # If you add a local replace directive in go.mod,
-    # include the sibling directory in both lists.
+    # Add sibling modules from go.mod replace directives to both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -26,7 +22,6 @@ jobs:
 
 {{ .BuildSteps }}
   release:
-    # Manual runs can retry a failed release on main.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
@@ -35,8 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Check GitHub for the release itself. A diff of VERSION would miss
-      # a retry after a failed build and needs a previous commit.
+      # Checking the release itself works on the first commit and on retries.
       - name: Release unless this version is already published
 
         id: gate
@@ -51,9 +45,8 @@ jobs:
 
           tag="{{ if .PathFilter }}{{ .Name }}/{{ end }}$version"
 
-          # Publish on GitHub's "Not Found" response. Other errors must
-          # stop the job because the release action can overwrite assets
-          # on an existing release.
+          # Only "Not Found" means publish. Treating other errors as a missing
+          # release could overwrite existing assets.
           if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
             echo "release already exists for $tag"
             go=false
@@ -78,24 +71,20 @@ jobs:
           cache: true
           cache-dependency-path: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.sum
 
-      # Use JDK 17 for sdkmanager and the Android build tools.
-      # JDK 8 cannot load newer versions of the D8 compiler.
+      # JDK 8 cannot load newer versions of D8.
       - uses: actions/setup-java@v4
         if: steps.gate.outputs.go == 'true'
         with:
           distribution: temurin
           java-version: "17"
 
-      # Install the NDK for cross-compilation. gogio can select newer
-      # platforms and build tools if the runner already has them.
       - uses: android-actions/setup-android@v3
         if: steps.gate.outputs.go == 'true'
         with:
           packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125'
-      # The Makefile repacks native libraries and signs the APK. A fresh
-      # runner uses a new debug key. For in-place upgrades, keep the same
-      # signing key across releases and increase the Android version code.
-      # The run number gives each new workflow run a higher code.
+      # The run number increases the Android version code. For in-place
+      # upgrades, reuse a signing key across runners. Fresh runners generate
+      # different debug keys.
       - name: Build the APK
         if: steps.gate.outputs.go == 'true'
         working-directory: {{ if .PathFilter }}{{ .PathFilter }}{{ else }}.{{ end }}
@@ -109,8 +98,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.go == 'true'
         with:
-          # Prefix monorepo tags with the service name so two tools can
-          # release the same version without overwriting checksums.txt.
+          # Prefix monorepo tags so tools at the same version can each publish
+          # checksums.txt.
           tag_name: {{ if .PathFilter }}{{ .Name }}/{{ end }}${{ "{{" }} steps.gate.outputs.version {{ "}}" }}
           files: |
             {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}{{ .Name }}.apk

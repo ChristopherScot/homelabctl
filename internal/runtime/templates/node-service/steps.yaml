@@ -1,5 +1,3 @@
-      # setup-node resolves cache-dependency-path from the repository
-      # root, even when shell steps run in the service directory.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -9,13 +7,10 @@
       - name: Install
         run: npm ci
 
-      # The Makefile runs the typecheck script if present, then npm test.
-      # A missing test script fails the build.
       - name: Test
         run: make test
 
-      # Tests import server.ts. Start the bundle too so a missing import
-      # in dist/server.js fails CI before we publish the image.
+      # Tests import server.ts. Start the bundle too to catch missing imports.
       - name: Build the production bundle
         run: npm run build
 

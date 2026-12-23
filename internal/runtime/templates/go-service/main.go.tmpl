@@ -1,20 +1,16 @@
 package main
 
 // THIS FILE IS YOURS. homelabctl regen leaves it intact.
-//
 {{ if .Spec -}}
-// Implement the generated api.Handler in server.go. After adding
-// an operation, regenerate the interface and add its method.
+// Implement api.Handler in server.go after regenerating the interface.
 {{- else -}}
 // Register routes in server.go.
 {{- end }}
-// Keep func handler() (http.Handler, error) in server.go. Serve the
-// configured probe paths and expose /metrics when scraping is enabled.
-//
+// Keep handler() in server.go and serve the configured probes. Expose
+// /metrics when scraping is enabled.
 {{ if .Spec }}// homelabctl regen updates api/, clients/ and generate_clients.go.
 {{ end -}}
-// homelabctl render refreshes config.schema.json and writes manifests
-// under deploy/{{ .Name }}/. A deploy/*.yaml glob misses that directory.
+// A deploy/*.yaml glob misses manifests in deploy/{{ .Name }}/.
 
 import (
 	"context"
@@ -27,12 +23,10 @@ import (
 	"time"
 )
 
-// CI sets version to the commit SHA with -ldflags.
 var version = "dev"
 
 func main() {
-	// Keep the service and build in each log line so a copied message
-	// still identifies its source without Loki labels.
+	// A log line copied out of Loki loses its pod labels.
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(
 		"service", "{{ .Name }}",
 		"team", "{{ .Team }}",
@@ -49,7 +43,6 @@ func main() {
 	if port == "" {
 		port = "{{ .Port }}"
 	}
-	// Limit how long slow clients can hold a connection open.
 	srv := &http.Server{
 		Addr:              "0.0.0.0:" + port,
 		Handler:           h,
@@ -59,8 +52,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	// Give active requests up to 20 seconds to finish within the default
-	// 30-second pod termination grace period.
+	// Leave ten seconds of the default pod termination grace period for
+	// shutdown overhead.
 	idle := make(chan struct{})
 	go func() {
 		sig := make(chan os.Signal, 1)

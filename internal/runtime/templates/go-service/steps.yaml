@@ -1,5 +1,3 @@
-      # setup-go resolves both files from the repository root, even
-      # when shell steps run in a service directory.
       - uses: actions/setup-go@v5
         with:
           go-version-file: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.mod
@@ -9,8 +7,7 @@
       - name: Test
         run: make test
 
-      # The distroless image has no system C library. Build without cgo
-      # and include the commit SHA in the service's logs and GET / response.
+      # The distroless image has no system C library.
       - name: Build
         run: |
           CGO_ENABLED=0 go build \

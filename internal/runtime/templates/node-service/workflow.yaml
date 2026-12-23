@@ -1,13 +1,9 @@
-# Publish the image to GHCR. Argo CD Image Updater tracks the digest
-# in the cluster, so this job needs no GitOps credentials.
 name: build {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # Keep both path lists in sync so PRs test the same changes as main.
-    # If you add a file: dependency in package.json,
-    # include the sibling directory in both lists.
+    # Include sibling file: dependencies in both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -36,15 +32,14 @@ jobs:
           curl -fsSL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_linux_amd64.tar.gz | tar -xz
           ./homelabctl check deploy
 
-      # A valid manifest can still be out of date. Rebuild it from
-      # config.yaml and check for changes to tracked files.
+      # check deploy validates local files. Re-render to catch stale
+      # manifests.
       - name: Check manifests match config.yaml
         run: |
           ./homelabctl render
           git diff --exit-code -- deploy/ \
             || { echo "::error::manifests are stale - run 'homelabctl render' and commit"; exit 1; }
 
-      # Use Buildx for the GitHub Actions cache backend.
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
@@ -54,10 +49,8 @@ jobs:
           username: ${{ "{{" }} github.actor {{ "}}" }}
           password: ${{ "{{" }} secrets.GITHUB_TOKEN {{ "}}" }}
 
-      # Read image.repository from config.yaml so CI and the manifests
-      # use the same name after a rename. For another registry, change
-      # the login step and credentials above. Overwriting this workflow
-      # with homelabctl init discards local edits.
+      # For another registry, update image.repository and this login step.
+      # Overwriting the workflow with init discards local edits.
       - id: image
         run: echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
 
@@ -65,18 +58,15 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ "{{" }} steps.image.outputs.ref {{ "}}" }}
-          # Use the full commit SHA for the sha- tag.
           tags: |
             type=raw,value=latest,enable={{ "{{" }}is_default_branch{{ "}}" }}
             type=sha,format=long
 
       - uses: docker/build-push-action@v6
         with:
-          # Include sibling file: dependencies in the build context and
-          # use this service's Dockerfile.
+          # Sibling clients need the repository root in the build context.
           context: {{ .RootContext }}
           file: {{ .Dockerfile }}
-          # Pass the commit SHA to the logger through VERSION.
           build-args: |
             VERSION=${{ "{{" }} github.sha {{ "}}" }}
           push: ${{ "{{" }} github.event_name != 'pull_request' {{ "}}" }}

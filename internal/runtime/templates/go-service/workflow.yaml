@@ -1,13 +1,9 @@
-# Publish the image to GHCR. Argo CD Image Updater tracks the digest
-# in the cluster, so this job needs no GitOps credentials.
 name: build {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # Keep both path lists in sync so PRs test the same changes as main.
-    # If you add a local replace directive in go.mod,
-    # include the sibling directory in both lists.
+    # Add sibling modules from go.mod replace directives to both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -34,9 +30,8 @@ jobs:
       - name: Install homelabctl
         run: curl -fsSL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_linux_amd64.tar.gz | tar -xz
 
-      # Check for a missing spec before regen can create an untracked
-      # file that git diff would miss. The full regen also runs generators
-      # that --check skips.
+      # git diff misses an untracked spec created by regen. Check first, then
+      # run the generators that --check skips.
       - name: Check generated code is current
         run: |
           ./homelabctl regen --check
@@ -47,20 +42,18 @@ jobs:
       - name: Check deploy manifests
         run: ./homelabctl check deploy
 
-      # check deploy validates the files on disk. Render again to catch
-      # tracked manifests that no longer match config.yaml.
+      # check deploy validates local files. Re-render to catch stale
+      # manifests.
       - name: Check manifests match config.yaml
         run: |
           ./homelabctl render
           git diff --exit-code -- deploy/ \
             || { echo "::error::manifests are stale - run 'homelabctl render' and commit"; exit 1; }
 
-      # Use Buildx for the GitHub Actions cache backend.
       - uses: docker/setup-buildx-action@v3
 
-      # This login uses GitHub's registry. For a different registry,
-      # update the credentials here and image.repository in config.yaml.
-      # Overwriting this workflow with homelabctl init discards local edits.
+      # For another registry, update image.repository and this login step.
+      # Overwriting the workflow with init discards local edits.
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request'
         with:
@@ -68,8 +61,6 @@ jobs:
           username: ${{ "{{" }} github.actor {{ "}}" }}
           password: ${{ "{{" }} secrets.GITHUB_TOKEN {{ "}}" }}
 
-      # Read the same image name as the renderer. A hardcoded name can
-      # leave CI pushing to the old repository after a rename.
       - id: image
         run: echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
 
@@ -77,7 +68,6 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ "{{" }} steps.image.outputs.ref {{ "}}" }}
-          # Use the full commit SHA for the sha- tag.
           tags: |
             type=raw,value=latest,enable={{ "{{" }}is_default_branch{{ "}}" }}
             type=sha,format=long
@@ -91,8 +81,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Tag the repository at the spec version. Go recognizes this tag
-  # for a root module. Nested modules need their own path-prefixed tags.
+  # This tag releases a root Go module. Nested modules need path-prefixed
+  # tags.
   tag:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
@@ -115,9 +105,8 @@ jobs:
             exit 1
           fi
 
-          # Look up the current version on the remote. The shallow checkout
-          # can miss tags, and a failed build may have skipped the tag on
-          # the commit that changed the version.
+          # Shallow clones can miss tags. Check the remote on each run so a
+          # failed build can retry.
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
             echo "v$version already tagged; nothing to do"
             exit 0
@@ -129,5 +118,4 @@ jobs:
           echo "publish=true" >> "$GITHUB_OUTPUT"
         id: spec
 
-      # This push uses GITHUB_TOKEN, so it cannot trigger publish.yaml.
-      # Run that workflow manually to publish the TypeScript client.
+      # Run publish.yaml manually. GITHUB_TOKEN pushes cannot trigger it.

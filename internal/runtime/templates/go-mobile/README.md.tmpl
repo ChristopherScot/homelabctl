@@ -10,28 +10,22 @@ TODO (describe what the app does on a phone).
 
 ```sh
 make run              # open a desktop window
-make apk-check        # show the Java version and look for gogio
+make apk-check        # run the toolchain check
 make apk              # build and sign {{ .Name }}.apk
 ```
 
 For Android, set `ANDROID_HOME` to the SDK directory and install a
-platform, build tools and the NDK. CI uses JDK 17. You also need
-Python 3 to repack and check the APK. `make apk` installs `gogio`
-if missing. `make apk-check` skips the SDK and Python checks.
+platform, build tools and the NDK. Use JDK 17 to match CI and Python 3
+to repack and check the APK. `make apk` installs `gogio` if missing.
 
-The default application ID is `{{ .AppID }}`.
-Change it to install a separate copy. Local builds use
-`~/.android/debug.keystore` by default and create it if missing.
+Keep `{{ .AppID }}` to update the same app. A new ID installs a separate
+copy. Local builds create `~/.android/debug.keystore` on first use.
 
 ## Testing
 
-```sh
-make test
-```
-
-CI runs the same target. It checks for direct calls to `api.NewClient`
-outside tests and `api/`, runs `go vet` and tests the desktop build
-with the race detector. Put project-specific targets in `Makefile.local`.
+Run `make test` for the same desktop checks as CI. It flags direct calls
+to `api.NewClient` outside tests and `api/`, runs `go vet` and tests with
+the race detector. Add your own targets in `Makefile.local`.
 
 ## Deploy
 

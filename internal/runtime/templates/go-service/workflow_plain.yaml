@@ -1,16 +1,9 @@
-# Publish the image to GHCR. Argo CD Image Updater tracks the digest
-# in the cluster, so this job needs no GitOps credentials.
-#
-# This workflow skips client generation checks and release tags because
-# the service has no OpenAPI spec.
 name: build {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # Keep both path lists in sync so PRs test the same changes as main.
-    # If you add a local replace directive in go.mod,
-    # include the sibling directory in both lists.
+    # Add sibling modules from go.mod replace directives to both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -40,20 +33,18 @@ jobs:
       - name: Check deploy manifests
         run: ./homelabctl check deploy
 
-      # check deploy validates the files on disk. Render again to catch
-      # tracked manifests that no longer match config.yaml.
+      # check deploy validates local files. Re-render to catch stale
+      # manifests.
       - name: Check manifests match config.yaml
         run: |
           ./homelabctl render
           git diff --exit-code -- deploy/ \
             || { echo "::error::manifests are stale - run 'homelabctl render' and commit"; exit 1; }
 
-      # Use Buildx for the GitHub Actions cache backend.
       - uses: docker/setup-buildx-action@v3
 
-      # This login uses GitHub's registry. For a different registry,
-      # update the credentials here and image.repository in config.yaml.
-      # Overwriting this workflow with homelabctl init discards local edits.
+      # For another registry, update image.repository and this login step.
+      # Overwriting the workflow with init discards local edits.
       - uses: docker/login-action@v3
         if: github.event_name != 'pull_request'
         with:
@@ -61,8 +52,6 @@ jobs:
           username: ${{ "{{" }} github.actor {{ "}}" }}
           password: ${{ "{{" }} secrets.GITHUB_TOKEN {{ "}}" }}
 
-      # Read the same image name as the renderer. A hardcoded name can
-      # leave CI pushing to the old repository after a rename.
       - id: image
         run: echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
 
@@ -70,7 +59,6 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ "{{" }} steps.image.outputs.ref {{ "}}" }}
-          # Use the full commit SHA for the sha- tag.
           tags: |
             type=raw,value=latest,enable={{ "{{" }}is_default_branch{{ "}}" }}
             type=sha,format=long

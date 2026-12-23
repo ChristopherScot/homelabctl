@@ -1,10 +1,8 @@
-// {{ .Name }}
 package main
 
-// THIS WHOLE REPO IS YOURS. Keep the release workflow and update.go
-// in sync. CI reads the first line of VERSION for the release tag.
-// The updater expects an archive named {{ .Name }}_<os>_<arch>.tar.gz
-// containing the {{ .Name }} binary.
+// THIS WHOLE REPO IS YOURS. CI tags releases from the first line of VERSION.
+// Keep the {{ .Name }} binary in {{ .Name }}_<os>_<arch>.tar.gz so update.go
+// can install it.
 
 import (
 	"fmt"
@@ -16,11 +14,10 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// Version holds the release number that CI sets with -ldflags.
-// For go install, version falls back to the embedded module version.
+// Version comes from CI's -ldflags. go install embeds the module version
+// instead.
 var Version string
 
-// version reports the release number or "dev" for a development build.
 func version() string {
 	var module string
 	if bi, ok := debug.ReadBuildInfo(); ok {
@@ -29,9 +26,8 @@ func version() string {
 	return pickVersion(Version, module)
 }
 
-// pickVersion trusts the value supplied at link time. For the module
-// version, accept canonical semver tags and reject pseudo-versions.
-// This keeps self-update from overwriting untagged or modified builds.
+// Treat pseudo-versions and modified builds as local so the updater leaves
+// them alone.
 func pickVersion(ldflags, modver string) string {
 	switch {
 	case ldflags != "":
@@ -53,7 +49,6 @@ func rootCmd() *cobra.Command {
 	}
 	root.AddCommand(updateCmd(), versionCmd())
 
-	// Create Cobra's completion command before adding the install subcommand.
 	root.InitDefaultCompletionCmd()
 	for _, c := range root.Commands() {
 		if c.Name() == "completion" {
@@ -86,8 +81,6 @@ func main() {
 	}
 }
 
-// makeCompleter suggests names for the first argument. Report lookup
-// failures to the shell with ShellCompDirectiveError.
 func makeCompleter(list func() ([]string, error)) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
 		if len(args) != 0 {

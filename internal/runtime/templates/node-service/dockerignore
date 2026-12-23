@@ -1,7 +1,5 @@
-# Docker reads Dockerfile.dockerignore beside this service's Dockerfile
-# and gives it precedence over the root .dockerignore. The build context
-# starts at the repository root to include sibling clients, so use **
-# to match files in any service directory.
+# Dockerfile.dockerignore takes precedence over the root .dockerignore. Use **
+# to match nested services in the repository-wide build context.
 .git
 .github
 **/node_modules
