@@ -83,9 +83,12 @@ make apk-check
 make apk
 ```
 
-`make apk` runs `make build TARGET=apk` and installs `gogio` if needed.
-If `make apk-check` reports only the Java version and `gogio` status,
-check the SDK path, build tools and Python yourself. The
+`make apk-check` checks that `ANDROID_HOME` and `BUILD_TOOLS` are set,
+`java -version` succeeds and Python 3 is on your `PATH`. Older Makefiles
+may only report the Java version and whether `gogio` is installed.
+
+`make apk` runs `make build TARGET=apk`, which checks the tools and
+installs `gogio` if needed. The
 [Makefile](../../internal/runtime/templates/go-mobile/Makefile.tmpl)
 defaults to `MINSDK=31`.
 
