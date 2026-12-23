@@ -196,7 +196,9 @@ into older workflows that use `grep` and `awk`. It handles quoted versions.
 In a monorepo, the workflow still creates a repository tag. Go requires
 a [directory prefix](https://go.dev/ref/mod#vcs-version) for a nested
 module. For `services/myservice/go.mod`, tag the release commit separately
-as `services/myservice/v0.2.0`. Consumers can then run
+as `services/myservice/v0.2.0`. A sibling may have already used `v0.2.0`
+for a different commit. Check that the module tag points to this
+service's release commit. Consumers can then run
 `go get github.com/Example/tools/services/myservice/api@v0.2.0`.
 
 ### npm packages
@@ -222,8 +224,15 @@ npm trust github @example/myservice-client \
 
 For later versions, run the repository's
 [`publish.yaml`](../../internal/runtime/templates/go-service/publish.yaml)
-workflow manually on the version tag after the build passes. It listens for `v*`
-tag pushes too. The build uses `GITHUB_TOKEN` to push the tag, and
+workflow manually on the release tag after the build passes. In a
+monorepo, choose the service's module tag. For example, from the
+repository run
+
+```sh
+gh workflow run publish.yaml --ref services/myservice/v0.2.0
+```
+
+The workflow listens for `v*` tag pushes too. The build uses `GITHUB_TOKEN` to push the tag, and
 [GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 
 Each run checks all generated TypeScript client packages in the repository.
