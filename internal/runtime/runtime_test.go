@@ -1051,7 +1051,8 @@ func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 	}
 }
 
-// Stop at tag creation so the test cannot push.
+// A monorepo tag includes the module directory. Both releases use the
+// spec's explicit version even when it overrides a YAML merge.
 func TestGoServiceTagsTheSpecVersion(t *testing.T) {
 	if err := exec.Command("yq", "--yaml-fix-merge-anchor-to-spec", "-n", "true").Run(); err != nil {
 		t.Skipf("need yq with YAML merge support: %v", err)
@@ -1060,9 +1061,7 @@ func TestGoServiceTagsTheSpecVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "workflow.yaml"), r.Artifacts(testParams()).Workflow)
-	writeFile(t, filepath.Join(dir, "openapi.yml"), `openapi: 3.0.3
+	const spec = `openapi: 3.0.3
 x-build: &defaults
   version: 9.0.0
 info:
@@ -1070,18 +1069,77 @@ info:
   version: "1.2.3-rc.1"
   <<: *defaults
 paths: {}
-`)
-	step := runIn(t, dir, "yq", "-r", `.jobs.tag.steps[] | select(.id == "spec") | .run`, "workflow.yaml")
-	const git = `git() {
+`
+	const stubs = `git() {
   case "$1" in
-    ls-remote) return 2 ;;
-    tag) echo "$2"; exit 0 ;;
+    ls-remote) ;;
+    tag) echo "tag $2" ;;
+    push) echo "push $3" ;;
+    *) exit 1 ;;
+  esac
+}
+gh() { echo "gh $*"; }
+`
+	for _, tc := range []struct{ name, path, tag string }{
+		{"standalone", "", "v1.2.3-rc.1"},
+		{"monorepo", "services/svc", "services/svc/v1.2.3-rc.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := testParams()
+			p.PathFilter = tc.path
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "workflow.yaml"), r.Artifacts(p).Workflow)
+			writeFile(t, filepath.Join(dir, tc.path, "openapi.yml"), spec)
+			step := runIn(t, dir, "yq", "-r", `.jobs.tag.steps[] | select(.id == "spec") | .run`, "workflow.yaml")
+			got := strings.Split(runIn(t, dir, "bash", "-e", "-c", stubs+step), "\n")
+			for _, want := range []string{
+				"tag " + tc.tag,
+				"push refs/tags/" + tc.tag,
+				"gh workflow run publish.yaml --ref " + tc.tag + " -f package=" + p.NPMPackage(),
+			} {
+				if !slices.Contains(got, want) {
+					t.Errorf("missing %q in tag step output %q", want, got)
+				}
+			}
+		})
+	}
+}
+
+func TestPublishOnlyTaggedClient(t *testing.T) {
+	if _, err := exec.LookPath("yq"); err != nil {
+		t.Skip("need yq to read the publish workflow")
+	}
+	r, err := Get("go-service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "publish.yaml"), r.Artifacts(testParams()).PublishWorkflow)
+	for _, client := range []string{"clients/ts", "services/svc/clients/ts", "services/sibling/clients/ts"} {
+		writeFile(t, filepath.Join(dir, client, "package.json"), `{"name":"client","version":"1.2.3"}`)
+	}
+	step := runIn(t, dir, "yq", "-r", `.jobs.npm.steps[] | select(.run) | .run`, "publish.yaml")
+	t.Setenv("EXPECTED_PACKAGE", "client")
+	const npm = `root=$PWD
+npm() {
+  case "$1" in
+    view) return 1 ;;
+    ci|install) ;;
+    publish) echo "${PWD#"$root"/}" >> "$PUBLISH_LOG" ;;
     *) exit 1 ;;
   esac
 }
 `
-	if got := runIn(t, dir, "bash", "-e", "-c", git+step); got != "v1.2.3-rc.1\n" {
-		t.Errorf("expected tag v1.2.3-rc.1, got %q", got)
+	for _, tag := range []string{"v1.2.3", "services/svc/v1.2.3"} {
+		t.Setenv("GITHUB_REF", "refs/tags/"+tag)
+		log := filepath.Join(t.TempDir(), "published")
+		t.Setenv("PUBLISH_LOG", log)
+		runIn(t, dir, "bash", "-e", "-c", npm+step)
+		got, err := os.ReadFile(log)
+		want := filepath.Join(filepath.Dir(tag), "clients/ts") + "\n"
+		if err != nil || string(got) != want {
+			t.Errorf("tag %s should publish only %q, got %q (%v)", tag, want, got, err)
+		}
 	}
 }
 
@@ -1391,9 +1449,6 @@ func TestPublishWorkflowIsIdenticalEverywhere(t *testing.T) {
 		if strings.Contains(standalone, name) {
 			t.Errorf("publish workflow mentions %q; it must be service-agnostic", name)
 		}
-	}
-	if !strings.Contains(standalone, "clients/ts/package.json") {
-		t.Error("publish workflow does not search for generated clients")
 	}
 }
 

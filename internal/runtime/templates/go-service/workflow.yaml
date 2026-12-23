@@ -81,20 +81,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # This tag releases a root Go module. Nested modules need path-prefixed
-  # tags.
+  # Go reads module versions from Git tags. A module in a subdirectory needs
+  # its directory as the tag prefix, e.g. services/catalog/v1.2.3.
   tag:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - name: Tag when the spec version changed
+      - name: Release the clients for a new spec version
+        id: spec
+        env:
+          GH_TOKEN: ${{ "{{" }} github.token {{ "}}" }}
         run: |
           spec={{ if .PathFilter }}{{ .PathFilter }}/{{ end }}openapi.yml
           # Honor explicit versions even if a YAML merge supplies a default.
@@ -105,17 +106,18 @@ jobs:
             exit 1
           fi
 
-          # Shallow clones can miss tags. Check the remote on each run so a
-          # failed build can retry.
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
-            echo "v$version already tagged; nothing to do"
+          # A later green build can release a version whose first build failed.
+          tag="{{ if .PathFilter }}{{ .PathFilter }}/{{ end }}v$version"
+          existing=$(git ls-remote --refs origin "refs/tags/$tag")
+          if [ -n "$existing" ]; then
+            echo "$tag already exists"
             exit 0
           fi
 
-          git tag "v$version"
-          git push origin "v$version"
-          echo "tagged v$version"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
-        id: spec
+          git tag "$tag"
+          git push origin "refs/tags/$tag"
 
-      # Run publish.yaml manually. GITHUB_TOKEN pushes cannot trigger it.
+          # A push with GITHUB_TOKEN does not trigger the publish workflow.
+          # Older publish.yaml files scan every package. They lack this
+          # input, so GitHub rejects the dispatch until both files are updated.
+          gh workflow run publish.yaml --ref "$tag" -f package={{ .NPMPackage }}

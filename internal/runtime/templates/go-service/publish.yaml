@@ -1,52 +1,66 @@
-# All TypeScript clients share publish.yaml. npm trusted publishing checks
-# this filename.
+# npm trusts this filename for every service in the repo.
 name: publish
 
 on:
-  # GITHUB_TOKEN tag pushes skip this workflow. Run it manually on the tag.
   push:
-    tags: ['v*']
+    tags: ['v*', 'services/*/v*']
   workflow_dispatch:
+    inputs:
+      package:
+        description: Expected npm package name
+        type: string
+        required: true
 
 jobs:
   npm:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Lets this job request an OIDC token, which is how npm trusted
+      # publishing authenticates. It grants no write access to anything.
       id-token: write
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
+          # 24 for npm >= 11.5.1, which trusted publishing requires.
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: Publish every client whose version is not on npm yet
+      - name: Publish the tagged TypeScript client
+        env:
+          EXPECTED_PACKAGE: ${{ inputs.package }}
         run: |
           set -euo pipefail
 
-          found=0
-          published=0
-          while IFS= read -r pkg; do
-            found=$((found + 1))
-            dir=$(dirname "$pkg")
-            name=$(node -p "require('./$pkg').name")
-            version=$(node -p "require('./$pkg').version")
-
-            if npm view "$name@$version" version >/dev/null 2>&1; then
-              echo "$name@$version already on npm"
-              continue
-            fi
-
-            echo "publishing $name@$version"
-            # prepack needs the TypeScript compiler from devDependencies.
-            ( cd "$dir" && npm install --no-audit --no-fund && npm publish --provenance )
-            published=$((published + 1))
-          done < <(find . -path '*/clients/ts/package.json' -not -path './node_modules/*' | sort)
-
-          if [ "$found" -eq 0 ]; then
-            echo "::error::no generated clients found - expected clients/ts/package.json"
+          # v1.2.3 selects clients/ts. services/catalog/v1.2.3 selects
+          # services/catalog/clients/ts, even if a sibling is unpublished.
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/(services/[^/]+/)?v([^/]+)$ ]]; then
+            echo "::error::Run publish.yaml on a client version tag"
             exit 1
           fi
-          echo "$published of $found client(s) published"
+          cd "${BASH_REMATCH[1]}clients/ts"
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if [[ -n "$EXPECTED_PACKAGE" && "$name" != "$EXPECTED_PACKAGE" ]]; then
+            echo "::error::Expected $EXPECTED_PACKAGE, found $name"
+            exit 1
+          fi
+          if [[ "$version" != "${BASH_REMATCH[2]}" ]]; then
+            echo "::error::$name@$version does not match $GITHUB_REF"
+            exit 1
+          fi
+
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version already on npm"
+            exit 0
+          fi
+
+          # The prepack script needs TypeScript from devDependencies.
+          npm ci --no-audit --no-fund
+          if [[ "$version" == *-* ]]; then
+            npm publish --provenance --tag next
+          else
+            npm publish --provenance
+          fi

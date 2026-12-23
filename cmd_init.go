@@ -637,7 +637,8 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 		return err
 	}
 
-	// One publish workflow discovers all clients in a monorepo.
+	// One publish workflow serves every client in a monorepo. The tag selects
+	// which to publish.
 	if a.PublishWorkflow != "" {
 		if err := put(publishWorkflowPath(o), a.PublishWorkflow); err != nil {
 			return err
