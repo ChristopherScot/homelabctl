@@ -184,16 +184,17 @@ spec change until it is released, and the pinned range drifts behind the
 spec without anything failing.
 
 The client has no runtime dependencies of its own - the generator
-vendors its fetch layer into the package - so there is nothing else to
-declare. npm does not install a symlinked package's dependencies, which
-would otherwise fail here naming a file in the OTHER service's
-directory.
+vendors its fetch layer into the package - and nothing else needs
+configuring. Node and vite resolve the client's imports from its own
+directory, not from this service's `node_modules`, so if it ever gains
+a dependency, the client's `package.json` is the place to declare it:
+`scripts/build-clients.sh` runs `npm ci` there. Declared in this
+service instead, it would not be found.
 
-Nothing else needs configuring. Node and vite resolve the client from
-its own directory, which is where `scripts/build-clients.sh` runs
-`npm ci`. A linked package with no `build` script - a shared utils
-package, say - is skipped by that script, so if it has runtime
-dependencies, install them in its own directory as well.
+That covers the generated client. `scripts/build-clients.sh` builds and
+installs only the `file:` packages that have a `build` script; a linked
+package without one, such as a shared utils package, gets nothing from
+it.
 
 The Dockerfile already supports it: the build context is the REPOSITORY
 root, so the sibling directory is visible, and vite inlines the client
@@ -221,17 +222,6 @@ does not typecheck, so the typecheck that `make test` runs is the
 only thing that catches a renamed field. And `vite build --watch` does
 not see edits made through the symlink, so restart the dev server after
 a regen.
-
-The generated client declares no runtime dependencies today, but if one
-ever appears it has to be declared here too, for the reason above. The
-build fails naming it -
-
-```
-[vite]: Rollup failed to resolve import "x" from ".../clients/ts/index.js"
-```
-
-- so it is a rare, loud failure with a one-line fix, not something that
-ships broken.
 
 ## Deploying
 
