@@ -2253,6 +2253,17 @@ func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 	}
 }
 
+func TestGoMobileRejectsMissingAndroidSDK(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Makefile"), renderedMakefile(t, "go-mobile"))
+	cmd := exec.Command("make", "apk-check", "ANDROID_HOME=")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "ANDROID_HOME") {
+		t.Fatalf("make apk-check should fail and explain the missing Android SDK, got %v\n%s", err, out)
+	}
+}
+
 // These tools have a Go module but no service config. Exercise the recipe
 // with an unused dependency so a successful no-op also fails the test.
 func TestToolRegenTidiesModule(t *testing.T) {

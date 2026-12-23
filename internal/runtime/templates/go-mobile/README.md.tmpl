@@ -14,8 +14,9 @@ make apk              # an installable Android APK
 make apk-check        # is the toolchain here?
 ```
 
-`make apk` needs a JDK — a modern one. JDK 8 cannot load what gogio
-emits; CI pins 17.
+`make apk` runs `make apk-check` first to check `ANDROID_HOME`, Android
+build-tools, Java and Python 3. Use JDK 17 to match CI. The build
+installs `gogio` if needed.
 
 The APK it builds is signed with a throwaway debug key, which is enough
 for a phone to install after allowing unknown sources. Android
