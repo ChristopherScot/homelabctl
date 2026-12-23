@@ -1,7 +1,7 @@
 # go-tui
 
-Use `go-tui` for a full-screen terminal app with keyboard navigation.
-For a command that prints a result and exits, see [go-cli](go-cli.md).
+Build a full-screen terminal app with keyboard navigation. For commands
+that print a result and exit, see [go-cli](go-cli.md).
 
 ```sh
 homelabctl init mytui --runtime go-tui
@@ -9,21 +9,19 @@ cd mytui
 go run .
 ```
 
-Move through the list with the arrow keys. Press `/` to filter by name.
-While you type a filter, `q` goes into the search text. Outside the
-filter editor, `q` quits. `Ctrl+C` quits in either mode.
+Use the arrow keys to move and `/` to filter by name. Outside the filter editor, `q` quits. In
+the editor, it types the letter. `Ctrl+C` quits in either mode.
 
-In `main.go`, Cobra starts the interface when you run `mytui` without
-arguments. Subcommands like `mytui version` and
-`mytui completion install bash` work without opening the list.
+In `main.go`, Cobra opens the list only when you run `mytui` without
+arguments. Try `mytui version` or `mytui completion install bash`
+without starting the interface.
 
 ## Editing the list
 
-Start in `model.go`. `newModel` supplies two sample items. Replace them
-with your data. Each `item` exposes a title and description for display
-and a `FilterValue` for search. The list starts at zero width and height.
-The first `tea.WindowSizeMsg` lets `Update` size it to the terminal,
-less the padding in `appStyle`.
+Replace the two items in `newModel` in `model.go`. Each `item` supplies a
+title and description for display and a `FilterValue` for search.
+The list starts at zero size. On the first `tea.WindowSizeMsg`, `Update`
+fits it to the terminal after subtracting the padding in `appStyle`.
 
 The scaffold uses [Bubble Tea](https://github.com/charmbracelet/bubbletea)
 v2, [Bubbles](https://github.com/charmbracelet/bubbles) for the list and
@@ -37,9 +35,9 @@ For older code, check `UPGRADE_GUIDE_V2.md` in the Bubble Tea module.
 | `Update(tea.Msg) (tea.Model, tea.Cmd)` | Handles background, resize and key messages, then passes other input to the list. |
 | `View() tea.View` | Renders the list with padding and sets `AltScreen` on the returned view. |
 
-The app disables the list's built-in quit bindings. Keep the filter check
-ahead of any shortcuts for printable keys. In the `tea.KeyPressMsg`
-case, `break` lets the code below the switch pass the key to `m.list.Update`.
+The app disables the list's quit bindings. Check for filtering before
+handling printable shortcuts. Here `break` passes the key on to
+`m.list.Update` below the switch.
 
 ```go
 case tea.KeyPressMsg:
@@ -54,9 +52,8 @@ case tea.KeyPressMsg:
 	}
 ```
 
-For a network request or another slow operation, return a `tea.Cmd`.
-Handle its result as a message in `Update` and store the new data in
-the model. Waiting inside `Update` would stop keyboard input and redraws.
+Return a `tea.Cmd` for slow work and handle its result in `Update`.
+Waiting inside `Update` blocks keyboard input and redraws.
 
 ## Testing and releasing
 
@@ -70,9 +67,10 @@ make build
 for your messages in a separate file. `make regen` runs `go mod tidy`.
 The project has no service config or deployment manifests.
 
-Set the first line of `VERSION` and push to `main`. If that version has
-no GitHub release, CI publishes macOS and Linux archives. A release
-build checks for updates before starting the interface.
-Run `mytui update --check` to check without installing, or `mytui update` to install
-a newer version. See [Releasing a Go tool](go-cli.md#releasing) for
-monorepo tags and the archive names that `update.go` expects.
+Set the first line of `VERSION` and push to `main`. CI publishes macOS
+and Linux archives if the release is missing. See
+[Releasing a Go tool](go-cli.md#releasing) for monorepo tags and archive names.
+
+Release builds check for updates before opening the list. Run
+`mytui update --check` to check without installing or `mytui update`
+to install a newer version.

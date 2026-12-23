@@ -1,8 +1,8 @@
 # go-service
 
-`go-service` is the default runtime. It generates an HTTP server
-interface and clients for Go and TypeScript from `openapi.yml`.
-For a small webhook, you can [write the routes by hand](#starting-without-a-spec).
+The default runtime generates an HTTP server interface and clients for
+Go and TypeScript from `openapi.yml`. For a small webhook, you can
+[write the routes by hand](#starting-without-a-spec).
 
 ```sh
 homelabctl init myservice --runtime go-service
@@ -11,13 +11,13 @@ make test
 go run .
 ```
 
-In another terminal, try `curl http://localhost:3000/healthz`.
-Set `PORT` to change the port. For automatic restarts during development,
-install [wgo](https://github.com/bokwoon95/wgo) and run `wgo run .`.
+Run `curl http://localhost:3000/healthz` in a second terminal. Set `PORT`
+to change the port. For restarts on save, install
+[wgo](https://github.com/bokwoon95/wgo) and run `wgo run .`.
 
-The starter exposes Prometheus metrics at `/metrics`. It writes JSON logs
-with the service name, team and build version. On `SIGTERM` or `SIGINT`,
-`main.go` gives the HTTP server up to 20 seconds to shut down.
+The starter serves Prometheus metrics at `/metrics`. JSON logs include
+the service name, team and build version. On `SIGTERM` or `SIGINT`,
+`main.go` gives the HTTP server 20 seconds to shut down.
 
 ## Adding an endpoint
 
@@ -53,17 +53,17 @@ Keep the starter's `Error` schema for the default response.
                 $ref: '#/components/schemas/Error'
 ```
 
-Set `info.version` to `0.2.0` for this change. Use a three-part version
-without a leading `v`. Run the generator and build the service.
+Set `info.version` to `0.2.0`. Use three numbers without a leading `v`,
+then regenerate and build.
 
 ```sh
 homelabctl regen
 go build .
 ```
 
-The compiler reports `service does not implement api.Handler (missing
-method GetThing)`. The interface in `api/oas_server_gen.go` gives you the
-signature. Add the method to `server.go`.
+Expect `service does not implement api.Handler (missing method GetThing)`.
+Copy the signature from `api/oas_server_gen.go` into `server.go` and
+implement the method.
 
 ```go
 func (service) GetThing(_ context.Context, p api.GetThingParams) (*api.GetThingOK, error) {
@@ -77,9 +77,9 @@ homelabctl check
 go run .
 ```
 
-In the other terminal, `curl http://localhost:3000/things/abc` should
-return a JSON object with `id` set to `abc` and `name` set to `a thing`.
-Commit the spec, handler and generated code together.
+Run `curl http://localhost:3000/things/abc` in the other terminal.
+Expect `{"id":"abc","name":"a thing"}`. Commit the spec, handler and
+generated code together.
 
 ## Regeneration and CI
 
@@ -91,17 +91,16 @@ Commit the spec, handler and generated code together.
 | `config.yaml` and `deploy/<name>/` | Edit the config, run `homelabctl render` and commit the output. |
 | Dockerfile, Makefile and workflows | Edit them in your project. To adopt a new template, see [Refreshing project files](../../README.md#refreshing-project-files). |
 
-`homelabctl regen --check` reports a missing enabled spec, mismatched
-client versions and stale managed templates. It skips generation.
 The [Go service workflow](../../internal/runtime/templates/go-service/workflow.yaml)
-runs that check before `homelabctl regen` and `git diff --exit-code`.
-Keep that order in older workflows. Otherwise regeneration can recreate
-a missing spec as an untracked file that `git diff` misses.
+runs `homelabctl regen --check` before `homelabctl regen` and
+`git diff --exit-code`. Keep that order. The first command catches a
+missing spec, mismatched client versions and stale templates. Running
+the generator first could recreate a missing spec as an untracked
+file that `git diff` ignores.
 
-The workflow also tests and builds the service, checks the manifests
-and renders them again to detect changes to tracked files in `deploy/`.
-CI compiles `bin/app` before building the container. For a local Linux
-image, build the binary for the target architecture first.
+CI also tests and builds the service, checks the manifests and renders
+them again to catch changes under `deploy/`. For a local image, compile
+`bin/app` for the target architecture before building the container.
 
 ```sh
 CGO_ENABLED=0 GOOS=linux go build -o bin/app .
@@ -119,20 +118,19 @@ Register routes in `server.go`. The starter still includes `/healthz`,
 `homelabctl regen` leaves the service alone.
 
 To add a contract later, set `spec: true` in `config.yaml` and run
-`make regen`. It creates a starter `openapi.yml` if missing and generates
-the server interface and clients. Review the spec against your actual
-routes, edit it and rerun `make regen`. Older projects may serve
-`/health`. Check that your handler and probes agree on the path.
+`make regen`. It creates a missing `openapi.yml` and generates the server
+interface and clients. Edit the spec to match your routes and regenerate.
+Check the probe paths too. Older projects may serve `/health`.
 
-Your handlers and CI workflow stay in place. To use the generated router,
-implement `api.Handler` and mount it in `handler()`. Add the generation
-checks and client release steps to your workflows separately.
+Regen leaves your handlers and CI workflow alone. To switch routers,
+implement `api.Handler` and mount it in `handler()`. Add generation
+checks and client release steps to CI separately.
 
 ## Calling the service
 
-The examples below use GitHub owner `Example` and the new `getThing`
-operation. Replace the owner and repository with yours. Both clients send
-the caller's name in `Client-Name` and the spec version in `Client-Version`.
+Replace `Example/myservice` with your owner and repository. Both clients
+send the caller's name in `Client-Name` and the spec version in
+`Client-Version`.
 
 ### Go
 
@@ -154,12 +152,11 @@ func fetchThing(ctx context.Context, url string) (*api.GetThingOK, error) {
 }
 ```
 
-`api.New` sets a five-second timeout per attempt and retries eligible
-requests once. It skips retries when `Retry-After` exceeds 30 seconds.
-Set a context deadline to bound the whole call. Use `WithTimeout` for
-the timeout, `WithPolicy` for retries and `WithTransport` for a custom
-transport. The generated README shows how to enable circuit breaking
-with `WithBreaker`.
+`api.New` allows five seconds per attempt and retries eligible requests
+once unless `Retry-After` exceeds 30 seconds. Set a context deadline to
+bound the whole call. Use `WithTimeout` for the per-attempt limit,
+`WithPolicy` for retries and `WithTransport` for a custom transport.
+The generated README shows how to enable `WithBreaker`.
 
 The lower-level `api.NewClient` omits those defaults. `make test` uses
 grep to flag `api.NewClient(` in Go files, including comments. It skips
@@ -193,12 +190,10 @@ with `yq` and creates the repository tag `v<version>` if missing.
 Copy the [tag step](../../internal/runtime/templates/go-service/workflow.yaml)
 into older workflows that use `grep` and `awk`. It handles quoted versions.
 
-In a monorepo, the workflow still creates a repository tag. Go requires
-a [directory prefix](https://go.dev/ref/mod#vcs-version) for a nested
-module. For `services/myservice/go.mod`, tag the release commit separately
-as `services/myservice/v0.2.0`. A sibling may have already used `v0.2.0`
-for a different commit. Check that the module tag points to this
-service's release commit. Consumers can then run
+In a monorepo, Go requires a [directory prefix](https://go.dev/ref/mod#vcs-version)
+for nested modules. A sibling may already have used `v0.2.0` on another
+commit. Tag the release commit for `services/myservice/go.mod` as
+`services/myservice/v0.2.0`. Consumers can then run
 `go get github.com/Example/tools/services/myservice/api@v0.2.0`.
 
 ### npm packages
@@ -222,22 +217,19 @@ npm trust github @example/myservice-client \
   --file publish.yaml --repo Example/myservice --allow-publish
 ```
 
-For later versions, run the repository's
+For later versions, wait for the build to pass and run
 [`publish.yaml`](../../internal/runtime/templates/go-service/publish.yaml)
-workflow manually on the release tag after the build passes. In a
-monorepo, choose the service's module tag. For example, from the
-repository run
+manually on the release tag. In a monorepo, use the service's module tag.
 
 ```sh
 gh workflow run publish.yaml --ref services/myservice/v0.2.0
 ```
 
-The workflow listens for `v*` tag pushes too. The build uses `GITHUB_TOKEN` to push the tag, and
-[GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+The workflow also listens for `v*` tag pushes. The build pushes tags with
+`GITHUB_TOKEN`, and [GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 
-Each run checks all generated TypeScript client packages in the repository.
-It skips versions it finds on npm and attempts to publish the others.
-Check the log for your package and version.
+Each run attempts to publish every generated client version missing
+from npm. Check the log for your package and version.
 
 ## Deploying
 
