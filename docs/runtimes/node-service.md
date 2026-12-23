@@ -114,7 +114,8 @@ The client needs its own lockfile for this step. Both `make deps` and
 the Docker build run the script. They skip packages without a build
 script. The generated client bundles its fetch code. Declare any runtime
 dependencies in the package that imports them. For generated clients,
-change the generator, since regen replaces the package manifest.
+add them to [homelabctl's package template](../../internal/runtime/templates/go-service/clients_ts_package.json.tmpl).
+`homelabctl regen` replaces the client's `package.json`.
 
 After running `homelabctl regen` in the Go service, run `make client`
 in `services/web`. The service imports the compiled files in `dist/`,
