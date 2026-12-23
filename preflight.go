@@ -10,9 +10,7 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// Finding describes a difference between the config and a live Deployment.
-// Regenerating approvald once dropped three environment variables and changed
-// the ServiceAccount while Vault still expected the old name.
+// Finding describes a difference between the config and the live Deployment.
 type Finding struct {
 	// Blocking makes render stop unless the caller passes --force.
 	Blocking bool
@@ -20,9 +18,8 @@ type Finding struct {
 	Fix      string
 }
 
-// preflight compares the config with the live Deployment when available. A
-// failed cluster check returns an error so render can say it skipped
-// preflight. An empty result alone cannot confirm a first install.
+// preflight can miss a rename when cluster discovery fails. An empty result
+// alone cannot confirm a new service.
 func preflight(c *config.Config) ([]Finding, error) {
 	if err := clusterReachable(); err != nil {
 		return nil, fmt.Errorf("cannot check live state: %w", err)
@@ -43,7 +40,6 @@ func preflight(c *config.Config) ([]Finding, error) {
 					"one running and the new one unauthorized",
 			}}, nil
 		}
-		// A failed listing also leaves us with no names to compare.
 		return nil, nil
 	}
 
@@ -52,20 +48,17 @@ func preflight(c *config.Config) ([]Finding, error) {
 	return out, nil
 }
 
-// checkEnvDrift checks live environment names against env, secrets.keys
-// and the implicit PORT. A MIN_VERSION supplied through minVersion alone
-// can still trigger a warning.
+// The check accounts for implicit PORT. minVersion alone can still trigger a
+// warning about MIN_VERSION.
 func checkEnvDrift(c *config.Config, live *liveState) []Finding {
 	declared := map[string]bool{"PORT": true}
 	for k := range c.Env {
 		declared[k] = true
 	}
-	// A variable can move from env to a Secret imported through envFrom.
-	// Avoid suggesting that the user put its value in config.yaml.
+	// A variable can move to envFrom. Avoid suggesting that a secret value
+	// belongs in config.yaml.
 	if c.Secrets != nil {
 		for _, k := range c.Secrets.Keys {
-			// Compare the environment name, which can differ from the
-			// Vault property.
 			declared[k.Env] = true
 		}
 	}
@@ -88,9 +81,8 @@ func checkEnvDrift(c *config.Config, live *liveState) []Finding {
 	}}
 }
 
-// checkServiceAccount flags removal or renaming of a custom ServiceAccount.
-// Vault binds the role by name, so changing the Deployment alone can break
-// authentication.
+// Vault binds roles by ServiceAccount name. Renaming the account in the
+// Deployment alone can break authentication.
 func checkServiceAccount(c *config.Config, live *liveState) []Finding {
 	want := c.ServiceAccountName()
 	got := live.ServiceAccount
@@ -109,7 +101,7 @@ func checkServiceAccount(c *config.Config, live *liveState) []Finding {
 		}}
 	}
 	if got == "" {
-		return nil // adding a custom account
+		return nil
 	}
 	return []Finding{{
 		Blocking: true,
@@ -161,8 +153,6 @@ func liveDeployment(namespace, name string) (*liveState, error) {
 	return s, nil
 }
 
-// otherDeployments lists names in the namespace except the expected one. A
-// failed kubectl call returns no names.
 func otherDeployments(namespace, except string) []string {
 	out, err := exec.Command("kubectl", "get", "deployments", "-n", namespace,
 		"-o", "jsonpath={range .items[*]}{.metadata.name}{\"\\n\"}{end}").Output()
@@ -178,8 +168,6 @@ func otherDeployments(namespace, except string) []string {
 	return names
 }
 
-// clusterReachable checks for kubectl before probing the cluster so the caller
-// can distinguish a missing tool from a failed request.
 func clusterReachable() error {
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		return fmt.Errorf("kubectl not found on PATH: %w", err)
@@ -190,7 +178,6 @@ func clusterReachable() error {
 	return nil
 }
 
-// reportPreflight prints the findings and reports whether any block rendering.
 func reportPreflight(findings []Finding) bool {
 	var blocked bool
 	for _, f := range findings {

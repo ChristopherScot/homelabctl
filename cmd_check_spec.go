@@ -12,22 +12,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// operation holds the OpenAPI fields that checkSpec inspects.
 type operation struct {
 	OperationID string                    `yaml:"operationId"`
 	Summary     string                    `yaml:"summary"`
 	Responses   map[string]map[string]any `yaml:"responses"`
 }
 
-// httpMethods identifies operations among path-level keys such as parameters
-// and $ref.
 var httpMethods = map[string]bool{
 	"get": true, "put": true, "post": true, "delete": true,
 	"options": true, "head": true, "patch": true, "trace": true,
 }
 
-// checkSpec reads openapi.yml when present unless the config disables it.
-// Leave full OpenAPI validation to the generator.
 func checkSpec(dir string, add func(string, ...any)) {
 	c, configErr := config.Load(filepath.Join(dir, configName))
 	if configErr == nil && !c.Spec {
@@ -46,9 +41,8 @@ func checkSpec(dir string, add func(string, ...any)) {
 
 	var spec struct {
 		Info specInfo `yaml:"info"`
-		// Keep each value as a node until we know it represents an
-		// operation. Path-level parameters form a list and cannot
-		// decode into an operation.
+		// Path-level parameters are a list. Decode only HTTP methods as
+		// operations.
 		Paths map[string]map[string]yaml.Node `yaml:"paths"`
 	}
 	if err := yaml.Unmarshal(b, &spec); err != nil {
@@ -61,8 +55,8 @@ func checkSpec(dir string, add func(string, ...any)) {
 		add("%v", err)
 	}
 
-	// Only run client and operation checks for runtimes that generate
-	// clients. Keep checking standalone specs without a config.yaml.
+	// Check standalone specs too. A runtime without generated clients needs
+	// only the version check.
 	if configErr == nil {
 		r, err := runtime.Get(c.Runtime)
 		if err != nil {
@@ -93,8 +87,6 @@ func checkSpec(dir string, add func(string, ...any)) {
 			}
 			where := fmt.Sprintf("%s %s", strings.ToUpper(method), route)
 
-			// An explicit operationId keeps the generated method name
-			// and metric label stable when a route moves.
 			switch {
 			case op.OperationID == "":
 				add("%s: no operationId - the generated method name and its metric label will change if the path does", where)
@@ -105,14 +97,10 @@ func checkSpec(dir string, add func(string, ...any)) {
 				seen[op.OperationID] = where
 			}
 
-			// A default response describes errors outside the named
-			// status codes.
 			if _, ok := op.Responses["default"]; !ok {
 				add("%s: no `default` response - handler errors will render as an undocumented empty 500", where)
 			}
 
-			// The summary supplies documentation for the generated
-			// method.
 			if op.Summary == "" {
 				add("%s: no summary - the generated interface method will have no documentation", where)
 			}
@@ -120,8 +108,6 @@ func checkSpec(dir string, add func(string, ...any)) {
 	}
 }
 
-// checkClientVersion uses regen's read-only comparison to report existing
-// clients whose versions differ from info.version.
 func checkClientVersion(dir, specVersion string, add func(string, ...any)) {
 	stale, err := syncVersions(dir, specVersion, true)
 	if err != nil {

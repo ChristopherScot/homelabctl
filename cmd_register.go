@@ -10,9 +10,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/render"
 )
 
-// registerCmd proposes a change to the GitOps repository. Keep it separate
-// from render so local flags such as --dry-run and --out cannot affect
-// registration.
 func registerCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "register",
@@ -42,8 +39,6 @@ func runRegister(w io.Writer, c *config.Config, cfgPath string) error {
 	if err != nil {
 		return err
 	}
-	// Check the source before building the ApplicationSet entry. Argo CD
-	// needs the repository URL to fetch the manifests.
 	if src.RepoURL == "" {
 		return fmt.Errorf("this service has no git remote yet, so Argo would have nowhere to fetch it from.\n" +
 			"  commit and push it first, then run `homelabctl register`")

@@ -14,8 +14,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// statusCmd reads the live Argo CD Application. A custom resource can pass
-// local checks and fail when the API server validates it during sync.
 func statusCmd() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
@@ -48,7 +46,6 @@ func statusCmd() *cobra.Command {
 	return cmd
 }
 
-// argoApp holds the part of an Application that kubectl returns under status.
 type argoApp struct {
 	Status argoStatus `json:"status"`
 }
@@ -69,9 +66,6 @@ type argoStatus struct {
 		Phase   string `json:"phase"`
 		Message string `json:"message"`
 	} `json:"operationState"`
-	// A database declared in manifests/ appears as a resource in the
-	// service's Application. Its health message can explain why the
-	// service is degraded.
 	Resources []struct {
 		Kind   string `json:"kind"`
 		Name   string `json:"name"`
@@ -83,9 +77,7 @@ type argoStatus struct {
 	} `json:"resources"`
 }
 
-// runStatusAll checks the services with a config.yaml in this repository.
-// Selecting Applications by team could include services from unrelated
-// repositories.
+// Selecting by team would also include services from other repositories.
 func runStatusAll(w io.Writer) error {
 	root := repoRoot()
 	if root == "" {
@@ -119,8 +111,6 @@ func runStatusAll(w io.Writer) error {
 	return nil
 }
 
-// serviceConfigs returns sorted config.yaml paths under root. Skip .git,
-// node_modules and deployment output.
 func serviceConfigs(root string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -156,8 +146,8 @@ func runStatus(w io.Writer, name string) error {
 	return report(w, name, app)
 }
 
-// report prints sync and health details. Conditions, Degraded health or an
-// OutOfSync status on the Application make the command fail.
+// report returns an error for Application conditions, Degraded health or
+// OutOfSync status.
 func report(w io.Writer, name string, app argoApp) error {
 	s := app.Status
 	fmt.Fprintf(w, "%s: %s / %s\n", name, s.Sync.Status, s.Health.Status)
@@ -170,8 +160,7 @@ func report(w io.Writer, name string, app argoApp) error {
 			strings.TrimSpace(s.OperationState.Message))
 	}
 
-	// Show resources with sync or health problems. Progressing alone is
-	// normal during a rollout.
+	// Progressing alone is normal during rollout.
 	for _, r := range s.Resources {
 		bad := r.Status != "" && r.Status != "Synced"
 		if h := r.Health.Status; h != "" && h != "Healthy" && h != "Progressing" {
@@ -199,8 +188,6 @@ func report(w io.Writer, name string, app argoApp) error {
 	return nil
 }
 
-// shortRev shows seven bytes for a likely commit ID. A dot or slash suggests a
-// tag or branch name.
 func shortRev(rev string) string {
 	if len(rev) == 40 && !strings.ContainsAny(rev, "./") {
 		return rev[:7]

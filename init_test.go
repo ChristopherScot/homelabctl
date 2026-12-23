@@ -15,8 +15,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/runtime"
 )
 
-// Run the local init path for every runtime. Testing Artifacts alone missed a
-// check in runInit that rejected go-cli projects.
 func TestInitGeneratesEveryRuntime(t *testing.T) {
 	for _, name := range runtime.Names() {
 		t.Run(name, func(t *testing.T) {
@@ -33,7 +31,6 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 			o := initOpts{
 				name: "svc", runtimeID: name,
 				owner: "o", localOnly: true, yes: true,
-				// Keep the test independent of package registries.
 				skipTidy: true,
 			}
 			if err := runInit(o); err != nil {
@@ -50,7 +47,6 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 				want = append(want, f.Path)
 			}
 			if a.Deployable {
-				// Match the deploy/<name>/ layout used by render.
 				want = append(want, "Dockerfile", "config.yaml", "openapi.yml",
 					filepath.Join("deploy", "svc", "kustomization.yaml"),
 					filepath.Join("deploy", "svc", "deployment.yaml"))
@@ -71,8 +67,6 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 	}
 }
 
-// The generated Go workflow runs check deploy, so the starter files must pass
-// before the first push.
 func TestScaffoldPassesItsOwnCheck(t *testing.T) {
 	dir := t.TempDir()
 	wd, _ := os.Getwd()
@@ -91,8 +85,6 @@ func TestScaffoldPassesItsOwnCheck(t *testing.T) {
 	}
 }
 
-// The Go module path needs to match the location consumers use to fetch the
-// service.
 func TestModulePath(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -141,9 +133,6 @@ func TestModulePath(t *testing.T) {
 	}
 }
 
-// An overwrite should skip unrelated missing files too. A Dockerfile refresh
-// once added .github/ inside a monorepo service whose workflows belonged at
-// the repository root.
 func TestOverwriteWritesNoFileItDidNotName(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "Dockerfile")
@@ -169,16 +158,12 @@ func TestOverwriteWritesNoFileItDidNotName(t *testing.T) {
 		switch e.Name() {
 		case "Dockerfile":
 		case config.SchemaFileName:
-			// The editor schema tracks the installed CLI even during
-			// --overwrite.
 		default:
 			t.Errorf("--overwrite Dockerfile also wrote %s", e.Name())
 		}
 	}
 }
 
-// A template refresh should never create a GitHub repository. Stub the remote
-// step so a regression cannot reach an authenticated gh account.
 func TestOverwriteNeverCreatesARemote(t *testing.T) {
 	called := false
 	orig := setupRemoteFn
@@ -218,8 +203,6 @@ func TestOverwriteNeverCreatesARemote(t *testing.T) {
 	}
 }
 
-// A Dockerfile refresh needs the service subdirectory for WORKDIR. Otherwise
-// npm can look for package.json at the repository root.
 func TestServiceSubdirOf(t *testing.T) {
 	repo := t.TempDir()
 	svc := filepath.Join(repo, "services", "web")
@@ -234,7 +217,6 @@ func TestServiceSubdirOf(t *testing.T) {
 	if err := os.MkdirAll(bare, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Also cover a service whose config is at the repository root.
 	if err := os.WriteFile(filepath.Join(repo, configName), []byte("name: solo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +300,6 @@ func TestWithoutOverwriteExistingFilesSurvive(t *testing.T) {
 	}
 }
 
-// If init wrote flat manifests, the first render would move them into a new
-// subdirectory.
 func TestInitWritesManifestsWhereRenderDoes(t *testing.T) {
 	dir := t.TempDir()
 	o := initOpts{
@@ -343,22 +323,16 @@ func TestInitWritesManifestsWhereRenderDoes(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "deployment.yaml")); err == nil {
 		t.Error("a manifest was written flat into deploy/, where render would not put it")
 	}
-	// Store the ApplicationSet input beside the manifests for this
-	// service.
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "svc", render.AppEntryFile)); err != nil {
 		t.Errorf("deploy/svc/%s missing: %v", render.AppEntryFile, err)
 	}
-	// The ApplicationSet replaced the standalone Application manifest.
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "_argocd-application.yaml")); err == nil {
 		t.Error("init still writes _argocd-application.yaml, which the ApplicationSet replaced")
 	}
 }
 
-// Check the paths accepted by --overwrite independently of whether the
-// generator and dependency commands can run.
 func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
-	// The Cobra command resolves its own owner. The environment setting
-	// keeps it from consulting gh on the test machine.
+	// Set the owner so Cobra never calls the developer's gh account.
 	t.Setenv(ownerEnv, "o")
 
 	run := func(arg string) error {
@@ -374,11 +348,11 @@ func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
 	}
 
 	for _, arg := range []string{
-		"config.yaml", // service settings
-		"openapi.yml", // API contract
-		"go.mod",      // module and dependencies
-		"server.go",   // service implementation
-		"mian.go",     // misspelled main.go
+		"config.yaml",
+		"openapi.yml",
+		"go.mod",
+		"server.go",
+		"mian.go", // misspelled main.go
 	} {
 		if err := run(arg); err == nil {
 			t.Errorf("--overwrite %s was accepted", arg)
@@ -387,7 +361,6 @@ func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
 		}
 	}
 
-	// All three paths appear in the scaffold inventory.
 	for _, arg := range []string{"deploy/svc/deployment.yaml", "api/client.go", "main.go"} {
 		if err := run(arg); err != nil && strings.Contains(err.Error(), "not scaffolding") {
 			t.Errorf("--overwrite %s was refused; init writes it with the owning module's code", arg)
@@ -395,8 +368,6 @@ func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
 	}
 }
 
-// Use the path normalisation from initCmd before looking up the requested
-// file.
 func TestOverwriteNormalisesItsArgument(t *testing.T) {
 	for _, spelling := range []string{"main.go", "./main.go"} {
 		dir := t.TempDir()
@@ -426,7 +397,6 @@ func TestOverwriteNormalisesItsArgument(t *testing.T) {
 	}
 }
 
-// A mixed-case GitHub owner must still produce a lowercase registry path.
 func TestImagePathIsLowercasedIndependentlyOfTheOwner(t *testing.T) {
 	for _, owner := range []string{"ChristopherScot", "christopherscot", "MixedCase"} {
 		c, err := buildConfig(initOpts{name: "svc", owner: owner, runtimeID: "go-service"})
@@ -437,7 +407,6 @@ func TestImagePathIsLowercasedIndependentlyOfTheOwner(t *testing.T) {
 			t.Errorf("owner %q produced image %q, which a registry rejects", owner, got)
 		}
 	}
-	// The parent repository name can also contain capitals.
 	c, err := buildConfig(initOpts{name: "svc", owner: "ChristopherScot", parentRepo: "MyRepo", runtimeID: "go-service"})
 	if err != nil {
 		t.Fatal(err)
@@ -447,9 +416,6 @@ func TestImagePathIsLowercasedIndependentlyOfTheOwner(t *testing.T) {
 	}
 }
 
-// Check the two inputs that take precedence over gh and the interactive
-// prompt. Closed stdin in a Go test cannot demonstrate whether a prompt would
-// block in a terminal.
 func TestOwnerResolutionOrder(t *testing.T) {
 	t.Setenv(ownerEnv, "from-env")
 
@@ -461,7 +427,6 @@ func TestOwnerResolutionOrder(t *testing.T) {
 	}
 }
 
-// In a monorepo, npm trusts the publisher in the parent repository.
 func TestPublishRepoNamesTheRepositoryNotTheService(t *testing.T) {
 	if got := publishRepo(initOpts{name: "widget", parentRepo: "shop"}); got != "shop" {
 		t.Errorf("monorepo: publishRepo = %q, want shop", got)
@@ -471,7 +436,6 @@ func TestPublishRepoNamesTheRepositoryNotTheService(t *testing.T) {
 	}
 }
 
-// The shared publish workflow lives at the repository root in both layouts.
 func TestPublishWorkflowPathIsTheRepoRoot(t *testing.T) {
 	if got := publishWorkflowPath(initOpts{name: "widget", parentRepo: "shop"}); got != "../../.github/workflows/publish.yaml" {
 		t.Errorf("monorepo: %q", got)
@@ -481,8 +445,6 @@ func TestPublishWorkflowPathIsTheRepoRoot(t *testing.T) {
 	}
 }
 
-// The package scope must be lowercase. The trusted publisher needs the GitHub
-// owner's spelling for the OIDC claim.
 func TestTrustCommandKeepsRepoCasingAndLowercasesOnlyTheScope(t *testing.T) {
 	var out bytes.Buffer
 	printTrustCommand(&out, initOpts{name: "widget", owner: "ChristopherScot", parentRepo: "shop"}, "widget")
@@ -496,9 +458,6 @@ func TestTrustCommandKeepsRepoCasingAndLowercasesOnlyTheScope(t *testing.T) {
 	}
 }
 
-// Check the positional arguments printed by printNext against the Cobra
-// command tree. An earlier example passed config.yaml to vault, which takes no
-// positional arguments.
 func TestPrintedCommandsAreRunnable(t *testing.T) {
 	var buf bytes.Buffer
 	stdout := os.Stdout
@@ -529,8 +488,7 @@ func TestPrintedCommandsAreRunnable(t *testing.T) {
 			continue
 		}
 		args := strings.Fields(rest)
-		// Stop at the first flag. This check covers command names and
-		// positional arguments.
+		// Only check positional arguments before the first flag.
 		var positional []string
 		for _, a := range args {
 			if strings.HasPrefix(a, "-") {
@@ -553,8 +511,6 @@ func TestPrintedCommandsAreRunnable(t *testing.T) {
 	}
 }
 
-// A normal rerun should refresh the resource list and Argo CD source path.
-// Keeping a stale Kustomization can leave a new manifest out of the sync.
 func TestInitRewritesDerivedFiles(t *testing.T) {
 	for _, name := range []string{"kustomization.yaml", "argocd.json"} {
 		if !derived(filepath.Join("deploy", "svc", name)) {
@@ -572,8 +528,6 @@ func TestInitRewritesDerivedFiles(t *testing.T) {
 	}
 }
 
-// The local --parent-repo check needs to recognise a checkout whose directory
-// name differs from origin.
 func TestParentRepoMatchesOnTheRemote(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -595,7 +549,6 @@ func TestParentRepoMatchesOnTheRemote(t *testing.T) {
 	}
 }
 
-// Without origin, repoNameMatches uses the checkout directory name.
 func TestParentRepoFallsBackToTheDirectory(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command("git", "init", "-q")
@@ -608,8 +561,6 @@ func TestParentRepoFallsBackToTheDirectory(t *testing.T) {
 	}
 }
 
-// Keep scaffold_test.go eligible so projects can adopt fixes to the starter
-// tests. Service-specific tests belong in separate files.
 func TestScaffoldTestsCanBeOverwritten(t *testing.T) {
 	if !overwritable("scaffold_test.go") {
 		t.Error("scaffold_test.go is refused, so a fix to the scaffolded tests " +
@@ -617,9 +568,6 @@ func TestScaffoldTestsCanBeOverwritten(t *testing.T) {
 	}
 }
 
-// A Makefile refresh without --runtime should use the existing runtime.
-// Falling back to go-service once added a server and deployment to a CLI
-// project.
 func TestARerunDoesNotChangeTheRuntime(t *testing.T) {
 	for _, tc := range []struct{ runtime, keeps string }{
 		{"node-service", "npm"},
@@ -640,8 +588,6 @@ func TestARerunDoesNotChangeTheRuntime(t *testing.T) {
 			}
 			before := ls(t, dir)
 
-			// Simulate the default value Cobra supplies when --runtime
-			// is absent.
 			again := o
 			again.runtimeID, again.runtimeGiven = "go-service", false
 			again.overwrite = map[string]bool{"Makefile": true}
@@ -721,8 +667,6 @@ func TestARerunKeepsTheRuntimeFromConfig(t *testing.T) {
 	}
 }
 
-// An old config.schema.json can disagree with the schema the CLI uses to
-// validate config.yaml. Render should refresh the local copy.
 func TestRenderRefreshesAStaleSchema(t *testing.T) {
 	dir := t.TempDir()
 	o := initOpts{
@@ -759,8 +703,6 @@ func TestRenderRefreshesAStaleSchema(t *testing.T) {
 	}
 }
 
-// With no input the confirmation prompt gets EOF. The original file must
-// survive that refusal.
 func TestOverwriteWithoutConfirmationLeavesTheFileAlone(t *testing.T) {
 	dir := t.TempDir()
 	mine := filepath.Join(dir, "main.go")
@@ -797,8 +739,6 @@ func TestOverwriteWithoutConfirmationLeavesTheFileAlone(t *testing.T) {
 	}
 }
 
-// Skip the confirmation prompt if replacing the file would leave its contents
-// unchanged.
 func TestOverwriteOfUnchangedContentAsksNothing(t *testing.T) {
 	dir := t.TempDir()
 

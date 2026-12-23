@@ -1,11 +1,7 @@
 package main
 
-// Keep tests specific to homelabctl here. The go-cli scaffold supplies the
-// starting point for scaffold_test.go.
-
 import "testing"
 
-// Removing a command from rootCmd can leave the package compiling.
 func TestRootHasExpectedCommands(t *testing.T) {
 	want := map[string]bool{
 		"init": false, "render": false, "check": false,

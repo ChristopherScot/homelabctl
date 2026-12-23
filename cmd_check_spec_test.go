@@ -126,8 +126,6 @@ func TestCheckSpecReportsUnparseableYAML(t *testing.T) {
 	}
 }
 
-// Shared parameters belong to the path. Decoding their list as an operation
-// used to make valid YAML fail the check.
 func TestPathLevelKeysAreNotOperations(t *testing.T) {
 	got := problemsFor(t, `
 openapi: 3.0.3

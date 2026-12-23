@@ -20,9 +20,6 @@ func writeConfig(t *testing.T, dir, body string) string {
 	return p
 }
 
-// Extra stdout would become part of the image name in the workflow.
-//
-//	echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
 func TestImagePrintsOnlyTheRepository(t *testing.T) {
 	p := writeConfig(t, t.TempDir(),
 		"name: svc\nteam: t\nruntime: go-service\nspec: false\n"+
@@ -37,7 +34,6 @@ func TestImagePrintsOnlyTheRepository(t *testing.T) {
 	}
 }
 
-// The service shlink-redirector publishes an image with a go- prefix.
 func TestImageReportsANameThatDoesNotMatchTheService(t *testing.T) {
 	p := writeConfig(t, t.TempDir(),
 		"name: shlink-redirector\nteam: t\nruntime: go-service\nspec: false\n"+
@@ -52,7 +48,6 @@ func TestImageReportsANameThatDoesNotMatchTheService(t *testing.T) {
 	}
 }
 
-// CI needs both an error and empty stdout if the repository is missing.
 func TestImageRefusesWhenTheRepositoryIsUnset(t *testing.T) {
 	p := writeConfig(t, t.TempDir(),
 		"name: svc\nteam: t\nruntime: go-service\nspec: false\n")
@@ -67,8 +62,6 @@ func TestImageRefusesWhenTheRepositoryIsUnset(t *testing.T) {
 	}
 }
 
-// A rename in config.yaml should reach the next build without regenerating the
-// workflow.
 func TestImageFollowsARenameInConfig(t *testing.T) {
 	dir := t.TempDir()
 	p := writeConfig(t, dir,

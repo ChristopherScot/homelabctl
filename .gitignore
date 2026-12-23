@@ -1,5 +1,4 @@
 bin/
 dist/
 
-# Both make build and go build in the repository root write this binary.
 /homelabctl

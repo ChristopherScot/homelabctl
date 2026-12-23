@@ -14,8 +14,6 @@ import (
 
 const configName = "config.yaml"
 
-// findConfig looks for config.yaml in the current directory or a parent. This
-// lets callers run commands from a service subdirectory such as api/.
 func findConfig() (string, error) {
 	path, start, err := findUpwards(configName)
 	if err != nil {
@@ -29,9 +27,9 @@ func findConfig() (string, error) {
 	return path, nil
 }
 
-// findUpwards returns the nearest matching path and the starting directory. It
-// checks the directory containing .git before stopping. Outside a repository
-// it can reach the filesystem root. A missing file yields an empty path.
+// findUpwards checks the repository root before stopping. Outside a checkout
+// it can reach the filesystem root. It returns an empty path if the file is
+// absent.
 func findUpwards(name string) (found, start string, err error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -45,8 +43,6 @@ func findUpwards(name string) (found, start string, err error) {
 			return candidate, start, nil
 		}
 
-		// Stop here to avoid picking up an unrelated config above the
-		// repository.
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			break
 		}
@@ -60,9 +56,6 @@ func findUpwards(name string) (found, start string, err error) {
 	return "", start, nil
 }
 
-// repoRoot finds the nearest ancestor containing .git, including the current
-// directory. It returns an empty string if it cannot find one. Init uses the
-// root to place a new service even when invoked from a sibling directory.
 func repoRoot() string {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -83,16 +76,14 @@ func repoRoot() string {
 // DeployDirName is the default output directory relative to config.yaml.
 const DeployDirName = "deploy"
 
-// deployDir returns the service directory shared by init, render, diff and
-// check. Keep the layout in sync with gitSource and render.AppEntry so Argo CD
-// can locate the same files.
+// Keep this path in sync with gitSource and render.AppEntry so Argo CD reads
+// the directory we write.
 func deployDir(cfgPath string, c *config.Config) string {
 	return filepath.Join(filepath.Dir(cfgPath), DeployDirName, c.Name)
 }
 
-// gitSource reads origin and the repository-relative deploy directory for
-// argocd.json. If either Git lookup fails it returns an empty Source. Local
-// rendering can proceed, but register requires a repository URL.
+// gitSource returns an empty Source if either Git lookup fails. Local
+// rendering can continue, but registration requires a URL.
 func gitSource(cfgPath string) render.Source {
 	dir := filepath.Dir(cfgPath)
 
@@ -107,7 +98,6 @@ func gitSource(cfgPath string) render.Source {
 		url = "https://github.com/" + rest
 	}
 
-	// The renderer appends the service name to this directory.
 	prefix, err := exec.Command("git", "-C", dir, "rev-parse", "--show-prefix").Output()
 	if err != nil {
 		return render.Source{}
@@ -118,9 +108,8 @@ func gitSource(cfgPath string) render.Source {
 	}
 }
 
-// withServiceFiles adds user manifests and the scale-to-zero waking page to
-// src. Load them beside config.yaml even if the checkout has no origin.
-// Omitting a manifest can leave a database out of the Kustomization.
+// Load these files even without an origin. Omitting a manifest can drop a
+// database from the Kustomization.
 func withServiceFiles(src render.Source, c *config.Config, cfgPath string) (render.Source, error) {
 	dir := filepath.Dir(cfgPath)
 	if s := c.ScaleToZero; s != nil && s.WakingPage != "" {
@@ -135,8 +124,6 @@ func withServiceFiles(src render.Source, c *config.Config, cfgPath string) (rend
 	}
 	src.Manifests = make(map[string]string, len(c.Manifests))
 	for _, name := range c.Manifests {
-		// Keep the Kustomization resource path inside the output
-		// directory.
 		if name != filepath.Base(name) {
 			return src, fmt.Errorf("manifest %q must be a file in the service directory, not a path", name)
 		}

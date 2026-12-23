@@ -11,14 +11,10 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/runtime"
 )
 
-// A workflow-only change should run on its own pull request. Compare the push
-// and pull_request filters in the workflow that init writes at the monorepo
-// root.
 func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 	const name = "svc"
 	self := ".github/workflows/" + name + ".yaml"
 
-	// A runtime can use a different workflow when the project has no spec.
 	for _, runtimeID := range runtime.Names() {
 		for _, noSpec := range []bool{false, true} {
 			label := runtimeID

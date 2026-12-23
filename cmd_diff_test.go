@@ -10,8 +10,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/render"
 )
 
-// renderInto writes the default deploy/<service>/ layout and returns the path
-// to config.yaml.
 func renderInto(t *testing.T, dir string) string {
 	t.Helper()
 	c := config.Defaults()
@@ -34,7 +32,6 @@ image:
 	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Load the same defaults runDiff will see.
 	loaded, err := config.Load(cfgPath)
 	if err != nil {
 		t.Fatalf("load config: %v", err)
@@ -57,8 +54,6 @@ image:
 	return cfgPath
 }
 
-// The baseline lives in the service checkout. Comparing with the GitOps
-// repository used to flag every manifest as new.
 func TestDiffIsQuietWhenNothingChanged(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := renderInto(t, dir)

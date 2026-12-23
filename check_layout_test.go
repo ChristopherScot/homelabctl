@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// The render command puts kustomization.yaml in deploy/<service>/. Checking
-// deploy/ itself would report it missing.
 func TestManifestDirFindsTheRenderedLayout(t *testing.T) {
 	dir := t.TempDir()
 	svc := filepath.Join(dir, "shlink-redirector")
@@ -33,7 +31,6 @@ func TestManifestDirKeepsAFlatLayout(t *testing.T) {
 	}
 }
 
-// Choosing the first match could check a different service.
 func TestManifestDirDoesNotGuessBetweenServices(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"a", "b"} {
@@ -50,8 +47,6 @@ func TestManifestDirDoesNotGuessBetweenServices(t *testing.T) {
 	}
 }
 
-// An older header mentioned images: even when the key was missing.
-// Check that the header alone cannot satisfy the test.
 func TestCheckWantsAnImagesBlockNotTheWord(t *testing.T) {
 	dir := t.TempDir()
 	wd, _ := os.Getwd()

@@ -25,8 +25,6 @@ func regenFixture(t *testing.T, specVersion, goVersion, pkgVersion string) strin
 	}
 	write("openapi.yml", "openapi: 3.0.3\ninfo:\n  title: t\n  version: "+specVersion+"\npaths: {}\n")
 	write("api/client.go", "package api\n\nconst ClientVersion = \""+goVersion+"\"\n")
-	// Use the actual client directory. A fixture at the service root once
-	// hid a stale path in syncVersions.
 	write("clients/ts/package.json", "{\n  \"name\": \"@o/t-client\",\n  \"version\": \""+pkgVersion+"\"\n}\n")
 	return dir
 }
@@ -76,8 +74,6 @@ func TestSyncVersionsIsQuietWhenCurrent(t *testing.T) {
 	}
 }
 
-// Only the version text should change. Re-encoding package.json can reorder
-// keys and change whitespace.
 func TestPackageVersionEditPreservesTheFile(t *testing.T) {
 	in := []byte("{\n  \"name\": \"@o/t\",\n  \"version\": \"0.1.0\",\n  \"files\": [\n    \"clients/ts\"\n  ]\n}\n")
 	out, changed, err := setPackageVersion(in, "0.4.0")
@@ -131,8 +127,6 @@ func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
 			}
 			cfg := filepath.Join(dir, "config.yaml")
 			spec := filepath.Join(dir, "openapi.yml")
-			// Stub go and npm. The shell still has to enter clients/ts/
-			// before running npm for a Go service.
 			bin := t.TempDir()
 			for _, tool := range []string{"go", "npm"} {
 				if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -168,8 +162,6 @@ func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
 			if starter.Info["title"] != o.name || starter.Info["version"] != runtime.InitialSpecVersion {
 				t.Fatalf("unexpected starter spec info: %#v", starter.Info)
 			}
-			// Run from a subdirectory after the author edits the starter
-			// spec.
 			custom := "openapi: 3.0.3\ninfo: {title: Mine, version: \"2.3.4\"}\npaths: {}\n"
 			if err := writeFile(spec, custom); err != nil {
 				t.Fatal(err)
@@ -191,7 +183,6 @@ func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
 	}
 }
 
-// Without an origin, regen relies on the module owner for the npm scope.
 func TestOwnerComesFromTheModulePath(t *testing.T) {
 	for _, tc := range []struct{ mod, want string }{
 		{"module github.com/acme/svc\n", "acme"},
@@ -211,8 +202,6 @@ func TestOwnerComesFromTheModulePath(t *testing.T) {
 	}
 }
 
-// A stale package.json advertises the wrong API version to npm users. Check
-// the file at its published location under clients/ts/.
 func TestSpecVersionReachesTheTypeScriptClient(t *testing.T) {
 	dir := regenFixture(t, "0.4.0", "0.1.0", "0.1.0")
 
@@ -263,8 +252,6 @@ func TestInvalidSpecIsNeverReplacedByAStarter(t *testing.T) {
 	check("regen", runRegen("config.yaml", false))
 }
 
-// Keep the repository and subdirectory in the module path. A service name
-// alone cannot identify the repository for npm provenance.
 func TestModuleFromGoMod(t *testing.T) {
 	for _, tc := range []struct{ name, gomod, want string }{
 		{"monorepo", "module github.com/christopherscot/pokemon/services/pokedex\n\ngo 1.27\n",
@@ -286,7 +273,6 @@ func TestModuleFromGoMod(t *testing.T) {
 	}
 }
 
-// Preserve the spelling from origin for the npm provenance check.
 func TestOwnerFromRemoteKeepsGitHubCasing(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -309,8 +295,6 @@ func TestOwnerFromRemoteKeepsGitHubCasing(t *testing.T) {
 	}
 }
 
-// The version strings can agree even when the generated directive differs from
-// its template.
 func TestRegenCheckSeesATemplateOwnedFileDrift(t *testing.T) {
 	dir := regenFixture(t, "0.1.0", "0.1.0", "0.1.0")
 	write := func(name, body string) {
@@ -358,7 +342,6 @@ func TestSyncVersionsRefusesAnUnreadableFile(t *testing.T) {
 	}
 }
 
-// syncVersions checks only files that exist.
 func TestSyncVersionsIgnoresAMissingFile(t *testing.T) {
 	for _, path := range []string{
 		filepath.Join("api", "client.go"),

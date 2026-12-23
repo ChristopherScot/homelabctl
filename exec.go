@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// capture returns stdout on success. On failure, include the operation and any
-// stderr that Output saved on the ExitError. An exit status alone cannot
-// distinguish a bad GitHub token from a network failure.
 func capture(what string, argv ...string) ([]byte, error) {
 	out, err := exec.Command(argv[0], argv[1:]...).Output()
 	if err != nil {
@@ -19,8 +16,7 @@ func capture(what string, argv ...string) ([]byte, error) {
 	return out, nil
 }
 
-// runQuiet discards stdout and supplies stdin when nonempty. Capture stderr
-// explicitly because Cmd.Run leaves ExitError.Stderr empty.
+// Capture stderr here. Unlike Output, Cmd.Run leaves ExitError.Stderr empty.
 func runQuiet(what, stdin string, argv ...string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if stdin != "" {
@@ -37,7 +33,6 @@ func runQuiet(what, stdin string, argv ...string) error {
 	return nil
 }
 
-// runIn runs argv in dir and includes stderr on failure.
 func runIn(what, dir string, argv ...string) error {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
@@ -52,8 +47,6 @@ func runIn(what, dir string, argv ...string) error {
 	return nil
 }
 
-// withStderr adds the operation to err and keeps multiline diagnostics on
-// separate lines.
 func withStderr(what string, err error) error {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

@@ -7,8 +7,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// A Deployment can set variables that config.yaml lacks. Regenerating it can
-// remove settings the service needs at startup.
 func TestEnvDriftIsBlocking(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000,
 		Env: map[string]config.EnvValue{"KEEP": config.EnvLiteral("1")}}
@@ -31,7 +29,6 @@ func TestEnvDriftIsBlocking(t *testing.T) {
 	}
 }
 
-// The renderer can supply PORT without an env entry.
 func TestPortIsNotReportedAsDrift(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000}
 	_ = c.Complete()
@@ -40,7 +37,6 @@ func TestPortIsNotReportedAsDrift(t *testing.T) {
 	}
 }
 
-// The Vault role still names the old ServiceAccount after a rename.
 func TestServiceAccountRenameIsBlocking(t *testing.T) {
 	c := &config.Config{Name: "newname", Team: "t", Runtime: "go-service", Port: 3000,
 		Secrets: &config.Secrets{VaultPath: "p", Keys: config.EnvKeys("K")}}
@@ -66,8 +62,6 @@ func TestNoFindingWhenServiceAccountMatches(t *testing.T) {
 	}
 }
 
-// Removing secrets drops serviceAccountName and returns the pod to the default
-// account.
 func TestDroppingSecretsRevertsToDefaultAccount(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000}
 	if err := c.Complete(); err != nil {
@@ -90,8 +84,6 @@ func TestDefaultAccountIsNotDrift(t *testing.T) {
 	}
 }
 
-// API_KEY can move from an explicit env entry to a Secret imported through
-// envFrom. The variable remains available to the pod.
 func TestEnvDriftIgnoresSecretKeys(t *testing.T) {
 	c := &config.Config{
 		Name: "svc", Team: "t", Runtime: "go-service", Port: 3000,

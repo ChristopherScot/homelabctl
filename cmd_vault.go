@@ -11,8 +11,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// vaultCmd previews or applies the policy and Kubernetes auth role that the
-// generated SecretStore needs.
 func vaultCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vault",
@@ -44,8 +42,8 @@ func vaultCmd() *cobra.Command {
 	return cmd
 }
 
-// vaultPolicy grants read access to the KV data at each base path and its
-// descendants. It grants read and list access to the corresponding metadata.
+// vaultPolicy grants data reads and metadata reads and listings at each path
+// and its descendants.
 func vaultPolicy(c *config.Config) string {
 	var b strings.Builder
 	for _, base := range vaultPolicyPaths(c) {
@@ -66,10 +64,8 @@ path "kv/metadata/%s/*" {
 	return b.String()
 }
 
-// vaultPolicyPaths returns the sorted, distinct paths from vaultPath and the
-// per-key overrides. A key can point outside the default path. Granting access
-// to a common ancestor such as shared/ could expose credentials from other
-// services.
+// List each Vault path separately. Granting a common parent such as shared/
+// could expose another service's credentials.
 func vaultPolicyPaths(c *config.Config) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -89,8 +85,6 @@ func vaultPolicyPaths(c *config.Config) []string {
 	return out
 }
 
-// serviceRole supplies the bindings, policy name and token TTL for both the
-// preview and the API request.
 func serviceRole(c *config.Config) vault.Role {
 	return vault.Role{
 		ServiceAccounts: []string{c.ServiceAccountName()},
@@ -100,7 +94,6 @@ func serviceRole(c *config.Config) vault.Role {
 	}
 }
 
-// vaultCommands shows the Vault CLI equivalent of the policy and role writes.
 func vaultCommands(c *config.Config) string {
 	r := serviceRole(c)
 	return fmt.Sprintf(`# Vault policy and Kubernetes auth role for %s.
@@ -119,8 +112,6 @@ vault write auth/kubernetes/role/%s \
 		strings.Join(r.Policies, ","), fmt.Sprintf("%ds", r.TTLSeconds))
 }
 
-// applyVault writes the policy first, then the Kubernetes auth role. It reads
-// the role back to verify the result.
 func applyVault(c *config.Config) error {
 	token, err := vault.Token()
 	if err != nil {
@@ -142,8 +133,8 @@ func applyVault(c *config.Config) error {
 		return err
 	}
 
-	// Compare the bindings and policy names too. A pod can authenticate
-	// with a role that still lacks the policy it needs to read secrets.
+	// A role can authenticate a pod without granting it access to the
+	// required secrets.
 	got, err := cl.ReadRole(ctx, c.VaultRoleName())
 	if err != nil {
 		return fmt.Errorf("role was written but could not be read back: %w", err)
@@ -159,8 +150,6 @@ func applyVault(c *config.Config) error {
 	return nil
 }
 
-// roleDiff lists differences in the role bindings, policies and TTL. It
-// returns an empty string if they match.
 func roleDiff(want, got vault.Role) string {
 	var b strings.Builder
 	cmp := func(field string, w, g []string) {

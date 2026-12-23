@@ -21,23 +21,20 @@ import (
 
 const (
 	repoOwner = "ChristopherScot"
-
-	// Look up releases in the repository that contains this tool.
-	repoName = "homelabctl"
+	repoName  = "homelabctl"
 
 	tagPrefix = ""
 
 	maxBinarySize = 100 * 1024 * 1024
 )
 
-// Limit how long a slow GitHub request can delay startup.
 var releaseClient = &http.Client{Timeout: 5 * time.Second}
 var downloadClient = &http.Client{Timeout: 2 * time.Minute}
 
 const updateRestartEnv = "_homelabctl_UPDATE_REEXEC"
 
-// autoUpdate checks for a new release before Cobra runs. After installing
-// one, exec starts the new binary with the same PID, arguments and streams.
+// autoUpdate replaces the process before Cobra runs. The new binary inherits
+// the PID, arguments and streams.
 func autoUpdate(root *cobra.Command) error {
 	restarted := os.Getenv(updateRestartEnv) == strconv.Itoa(os.Getpid())
 	os.Unsetenv(updateRestartEnv) // do not pass the one-use marker to child commands
@@ -66,7 +63,6 @@ func autoUpdate(root *cobra.Command) error {
 		return fmt.Errorf("locate updated executable: %w", err)
 	}
 	env := append(os.Environ(), updateRestartEnv+"="+strconv.Itoa(os.Getpid()))
-	// A failed restart must stop the command after we report the new version.
 	if err := syscall.Exec(executable, os.Args, env); err != nil {
 		return fmt.Errorf("start updated executable: %w", err)
 	}
@@ -76,7 +72,6 @@ func autoUpdate(root *cobra.Command) error {
 type githubRelease struct {
 	TagName string `json:"tag_name"`
 
-	// The release list can include drafts and prereleases.
 	Draft      bool `json:"draft"`
 	Prerelease bool `json:"prerelease"`
 
@@ -164,9 +159,8 @@ func latestRelease() (*githubRelease, error) {
 	return rel, nil
 }
 
-// pickRelease takes the first stable release matching tagPrefix. With a
-// nonempty prefix, fall back to the first stable release with this tool's
-// archive so installs from before the tag change can still update.
+// pickRelease prefers the first stable tag matching tagPrefix. In a monorepo,
+// fall back to the archive name for older releases.
 func pickRelease(rels []githubRelease) *githubRelease {
 	want := assetName()
 	var fallback *githubRelease
@@ -205,7 +199,6 @@ func releaseVersion(tag string) string {
 	return ensureV(strings.TrimPrefix(tag, tagPrefix))
 }
 
-// ensureV adds the leading v required by x/mod/semver.
 func ensureV(v string) string {
 	if strings.HasPrefix(v, "v") {
 		return v
@@ -213,7 +206,6 @@ func ensureV(v string) string {
 	return "v" + v
 }
 
-// isNewer reports whether both versions are valid and latest is newer.
 func isNewer(latest, current string) bool {
 	if !semver.IsValid(latest) || !semver.IsValid(current) {
 		return false
@@ -221,8 +213,8 @@ func isNewer(latest, current string) bool {
 	return semver.Compare(latest, current) > 0
 }
 
-// installFrom resolves symlinks before replacing the binary. installArchive
-// stages the new file in the same directory so the rename is atomic.
+// Resolve symlinks before updating. Stage the replacement beside the binary
+// for an atomic rename.
 func installFrom(url string) error {
 	resp, err := downloadClient.Get(url)
 	if err != nil {
@@ -274,8 +266,8 @@ func installArchive(archive io.Reader, binPath string) error {
 		if _, err := io.CopyN(f, tr, h.Size); err != nil {
 			return fmt.Errorf("write update: %w", err)
 		}
-		// A damaged archive can contain the whole binary. Read through
-		// the gzip trailer to check its checksum before installing.
+		// Read through the gzip trailer to verify the checksum even if the
+		// binary looks complete.
 		n, err := io.Copy(io.Discard, io.LimitReader(gz, maxBinarySize+1))
 		if err != nil || n > maxBinarySize {
 			return fmt.Errorf("invalid archive trailer: bytes=%d, error=%v", n, err)

@@ -17,8 +17,6 @@ func TestPolicyTrimsSlashesItIsHandedAnyway(t *testing.T) {
 	}
 }
 
-// Truncating shared/myapp/config to shared/ could expose other services.
-// Check for grants on the parent and grandparent paths.
 func TestPolicyNeverGrantsAnAncestorPath(t *testing.T) {
 	for _, tc := range []struct {
 		vaultPath string
@@ -47,7 +45,6 @@ func TestPolicyNeverGrantsAnAncestorPath(t *testing.T) {
 	}
 }
 
-// A wildcard could let a different ServiceAccount assume the role.
 func TestRoleBindsOnlyItsOwnServiceAccount(t *testing.T) {
 	c := &config.Config{Name: "svc", Namespace: "svc-ns", Team: "t",
 		Runtime: "go-service", Port: 3000,
@@ -70,8 +67,6 @@ func TestRoleBindsOnlyItsOwnServiceAccount(t *testing.T) {
 	}
 }
 
-// The ExternalSecret reads two paths with the same role. Vault must allow both
-// reads for the sync to succeed.
 func TestVaultPolicyCoversEveryPathTheKeysName(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "ddns", "t", "go-service"
