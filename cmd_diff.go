@@ -122,8 +122,8 @@ func runDiff(cfgPath string) error {
 //
 // Render always names :latest, and argocd-image-updater records the
 // running digest on the live Argo Application, not in deploy/. So all
-// the mask can hide is a hand edit to an image line, or a repository
-// rename not yet rendered - and CI's `render` + `git diff` reports both.
+// the mask hides is a hand edit to an image, digest or newTag value -
+// and CI's `render` + `git diff` reports that.
 //
 // The key is masked along with the value, so a hand-written `digest:`
 // reads the same as render's `newTag:`.
