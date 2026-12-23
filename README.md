@@ -402,10 +402,15 @@ env:
       key: uri
 ```
 
-Environment variables are set when a container starts. The renderer
-names the referenced Secrets in a Reloader annotation. Check that the
-cluster's Reloader picked up a rotation before assuming running pods
-have the new value.
+Containers read environment variables at startup. After rotating a
+Secret, check whether the pods restarted. Restart the workload if
+they still use the old value.
+
+The renderer lists Secret names under
+`reloader.stakater.com/secret-reload-on-change`. The homelab's
+[Reloader version](https://github.com/stakater/Reloader/blob/v1.4.16/internal/pkg/options/flags.go#L14-L22)
+looks for `secret.reloader.stakater.com/reload` by default.
+The generated annotation alone won't trigger a restart.
 
 ## Putting it on the internet
 
