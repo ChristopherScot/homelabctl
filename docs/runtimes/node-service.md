@@ -226,6 +226,13 @@ its `dist/`, which is what this service imports, so run `make client`
 here after a regen. A running `npm run dev` or `npm run dev:fast`
 restarts on the rebuilt client.
 
+An older scaffold's `vite.config.ts` may still set
+`resolve.preserveSymlinks: true` - init writes that file once, and
+regen never rewrites it. Delete the `resolve` block. It makes vite
+resolve the client through `node_modules`, which vite's watcher
+ignores, so `npm run dev` keeps running the old client after
+`make client`.
+
 ## Deploying
 
 Covered in the [main guide](../../README.md#quickstart-your-first-service).
