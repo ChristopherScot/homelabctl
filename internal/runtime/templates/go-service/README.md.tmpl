@@ -135,16 +135,24 @@ This Go module lives under `{{ .PathFilter }}/`. Go requires a
 `{{ .PathFilter }}/v0.2.0` to release it. The build workflow only
 creates the repository tag, so tag the module separately.
 {{ end }}
-To publish the TypeScript client, configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
-for the package. Keep the npm scope lowercase and match the spelling of
-the GitHub owner and repository.
+After pushing the workflow, publish the TypeScript client once from the
+service directory. Sign in to npm with an account that can publish under
+`@{{ .NPMScope }}`. The package is public.
+
+```sh
+(cd clients/ts && npm ci && npm publish)
+```
+
+For later releases, configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
+Keep the npm scope lowercase and match the spelling of the GitHub owner
+and repository.
 
 ```sh
 npm trust github {{ .NPMPackage }} \
   --file publish.yaml --repo {{ .Owner }}/{{ .RepoName }} --allow-publish
 ```
 
-After CI tags the release, run `publish.yaml` manually in GitHub Actions.
+After CI builds a new version, run `publish.yaml` manually in GitHub Actions.
 It listens for `v*` tag pushes, but CI uses `GITHUB_TOKEN`. GitHub
 [skips push workflows triggered by that token](https://docs.github.com/en/actions/concepts/security/github_token).
 Each run checks every `clients/ts` package in the repository and skips

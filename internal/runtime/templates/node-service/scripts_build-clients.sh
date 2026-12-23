@@ -25,8 +25,7 @@ clients=$(node -e '
 
 [ -n "$clients" ] || exit 0
 
-# Split on newlines to preserve spaces in paths. Restore IFS before
-# adding commands that depend on the default word splitting.
+# Split only on newlines to preserve spaces in paths.
 IFS='
 '
 for c in $clients; do
