@@ -1,84 +1,42 @@
 # go-mobile
 
-An Android app written in Go. You build an `.apk`, put it on a phone,
-and open it — no app store, no review, no account.
+Build the interface in Go with [Gio](https://gioui.org/). Run the app
+in a desktop window while you work, then install an Android APK to
+check the layout, keyboard and touch controls on a phone.
 
 ```sh
 homelabctl init myapp --runtime go-mobile
-```
-
-Not deployed to the cluster. Like a [`go-cli`](go-cli.md), it is built by
-CI and published as a downloadable release asset.
-
-## Android only
-
-There is no iPhone build, and this is not an oversight.
-
-Apple will not let you install an app on an iPhone without a signing
-certificate from them. Without a paid developer account ($99/year) the
-best you can do expires after **seven days**, after which the app stops
-opening until you rebuild and reinstall it. Building that into a template
-would mean scaffolding a weekly chore.
-
-If you get a developer account later, Gio does support iOS — the Go code
-below does not change. What is missing is the release pipeline, which
-needs a Mac to run on.
-
-## The interface is Go
-
-Gio draws its own buttons, text and layout straight to the screen. There
-is no Android toolkit underneath, and you write no Java or Kotlin.
-
-The practical upshot: **`go run .` opens the app in a window on your
-laptop.** Same code, same layout, no emulator, no device, no cable. That
-is the loop you develop in; the phone is only for checking it feels right
-under a thumb.
-
-The tradeoff is that it looks like Gio rather than like an Android app.
-No system-native widgets and no Material You theming.
-
-## What you get
-
-```
-myapp/
-├── main.go             the window, the event loop, and the layout
-├── state.go            your app's logic
-├── scaffold_test.go    tests for state.go
-├── go.mod / go.sum
-├── VERSION
-└── .github/workflows/  builds and releases the .apk
-```
-
-Run it right now:
-
-```sh
 cd myapp
 go run .
 ```
 
-A window opens with a title, a button and a counter. That is a complete,
-working app — every piece you need is in it.
+The starter shows a title, a counter, a **Tap me** button and the build
+version. Gio draws its own widgets, so the controls look the same on
+both platforms and don't inherit the phone's Material You theme.
 
-## How the app is structured
+The scaffold ships an Android workflow. [Gio also supports iOS](https://gioui.org/doc/install/ios),
+which needs Xcode and separate signing and provisioning. With an Apple
+[Personal Team](https://developer.apple.com/help/account/basics/about-your-developer-account),
+the provisioning profile expires after seven days. You then need to
+rebuild and reinstall the app.
 
-Gio is **immediate mode**. There is no widget tree to build and keep in
-sync. Every frame, your `layout` function runs and draws whatever your
-state currently says. Change a field, and the next frame shows it.
+## Drawing a frame
 
-Three pieces, in `main.go`:
+In `main.go`, `loop` waits for window events. For each `app.FrameEvent`
+it calls `ui.layout`, then submits the drawing operations. Gio uses
+immediate mode. Describe the layout for the current frame and keep
+persistent state in `ui`.
 
 ```go
 type ui struct {
-	count  int              // your state
-	button widget.Clickable // and the widgets that change it
+	count  int
+	button widget.Clickable
 }
 ```
 
-`loop` waits for events and draws a frame when one arrives. `layout`
-describes what the frame looks like — a vertical `layout.Flex` holding a
-heading, a line of text and a button.
-
-Reading a click looks slightly odd and is worth knowing:
+At the start of `layout`, drain the button's pending clicks before
+drawing the counter. Each successful call to `Clicked` consumes one
+click or tap.
 
 ```go
 for u.button.Clicked(gtx) {
@@ -86,107 +44,92 @@ for u.button.Clicked(gtx) {
 }
 ```
 
-Asking whether it was clicked also *consumes* the click, which is why it
-is a loop and why you ask exactly once per frame.
+The vertical `layout.Flex` draws the result of `describe(u.count)`.
+That function lives in `state.go`. Test the text it returns for zero,
+one and several taps without starting a window. The initial
+`scaffold_test.go` checks only that the version string has a default.
 
-## Where your logic goes
+For another control, add its state field to `ui` and call the widget's
+`Layout` method in the frame.
 
-`state.go`, not `main.go`.
+| Control | Constructor | State |
+| --- | --- | --- |
+| Heading | `material.H4(th, "text")` | None |
+| Body text | `material.Body1(th, "text")` | None |
+| Button | `material.Button(th, &u.button, "Tap me")` | `widget.Clickable` |
+| Text box | `material.Editor(th, &u.editor, "hint")` | `widget.Editor` |
+| Checkbox | `material.CheckBox(th, &u.check, "label")` | `widget.Bool` |
+| Scrolling list | `material.List(th, &u.list)` | `widget.List` |
 
-Anything that draws needs a real frame to run, and CI has no screen — so
-a test of the layout would need an emulator. Anything in `state.go` is a
-plain function over plain values, and `go test ./...` runs it anywhere.
+## Testing on the desktop
 
-The scaffold shows the seam with a deliberately trivial example:
-
-```go
-func describe(count int) string
+```sh
+make test
+make build
+make regen
 ```
 
-`layout` calls it and draws the result. The rule to follow: **layout
-reads state and draws it; every decision about *what* to draw is a
-function in `state.go`.** Keep to that and your app stays testable
-without a device.
+`make build` compiles a desktop binary. `make regen` runs `go mod tidy`.
+You own the source files. There are no service manifests to render.
 
-## Adding to the interface
+The [workflow](../../internal/runtime/templates/go-mobile/workflow.yaml)
+installs the desktop build dependencies on Linux and sets
+`EGL_PLATFORM=surfaceless` for `make test`. That lets you add headless
+rendering tests in CI. The job runs on Ubuntu and doesn't test an
+Android device.
 
-Everything comes from `gioui.org/widget/material`, already themed:
+## Building an APK
 
-| you want | draw it with | state field on `ui` |
-|---|---|---|
-| a heading | `material.H4(th, "text")` | none |
-| body text | `material.Body1(th, "text")` | none |
-| a button | `material.Button(th, &u.button, "Tap me")` | `widget.Clickable` |
-| a text box | `material.Editor(th, &u.editor, "hint")` | `widget.Editor` |
-| a checkbox | `material.CheckBox(th, &u.check, "label")` | `widget.Bool` |
-| a scrolling list | `material.List(th, &u.list)` | `widget.List` |
+Set `ANDROID_HOME` to your Android SDK directory. Match CI's JDK 17,
+Android platform 34, build tools 34.0.0 and NDK 26.1.10909125.
+The [Gio Android guide](https://gioui.org/doc/install/android) mentions
+Java 8. Use JDK 17 for the SDK tools in this workflow. You'll also
+need Python 3 and the directory where `go install` writes executables
+on your `PATH`.
 
-Add the state field to `ui`, draw it in `layout`, and read it the way the
-button is read. The state type is not always named after the widget — a
-checkbox is a `widget.Bool`. The [Gio documentation](https://gioui.org/) has
-the full set.
+```sh
+make apk-check
+make apk
+```
 
-Touch, scrolling and the on-screen keyboard are handled for you — a
-`widget.Clickable` responds to a tap exactly as it responds to a click.
+`make apk-check` reports the Java version and looks for `gogio`.
+The build checks the SDK path, build tools and Python, and installs
+`gogio` if missing. `make apk` calls `make build TARGET=apk`.
+The [Makefile](../../internal/runtime/templates/go-mobile/Makefile.tmpl)
+defaults to `MINSDK=31`.
 
-## The whole repo is yours
-
-Like a CLI, a mobile app has no `config.yaml`. Its `make regen` runs
-`go mod tidy` to refresh `go.mod` and `go.sum`. You own all the source files.
+The build repacks the native libraries uncompressed on 16 KiB
+boundaries, signs the APK and verifies it with `apksigner`. It checks
+the contents with `check_apk.py` before reporting success. The result
+is `myapp.apk`. Local builds reuse `~/.android/debug.keystore`, creating
+it on the first build.
 
 ## Releasing
 
-Edit `VERSION` and push to `main`. CI builds the `.apk`, tags the
-release and attaches it.
+Set the first line of `VERSION` to a three-part version such as
+`v0.2.0`. After tests and the desktop build pass on `main`, the release
+job checks for `v0.2.0`, or `myapp/v0.2.0` in a monorepo. If the release
+is missing, CI builds the APK and publishes it with `checksums.txt`.
+A manual run on `main` can retry a failed release.
 
-To install: open the release on your phone, download the `.apk`, and tap
-it. Android will ask permission to install from this source the first
-time.
+The Makefile passes `major.minor.patch.versionCode` to `gogio`. CI
+uses the workflow run number for the last part. Local builds default
+to `1`. For a later local build, choose a higher
+[Android version code](https://developer.android.com/studio/publish/versioning)
+with a command such as `make apk VERSION_CODE=2`.
 
-### ⚠️ Upgrades need an uninstall first
+### Installing and upgrading
 
-Android identifies an app by its name *and* the key it was signed with,
-and it refuses to replace an app whose key has changed. CI generates a
-throwaway key on every run, so every release has a different one.
+Download `myapp.apk` from the GitHub release and open it on your phone.
+Android may ask for permission to install from that source.
 
-So: **uninstall the old version before installing a new one.** You will
-lose anything the app had stored locally.
+**Back up any app data you need before uninstalling.** Fresh CI runners
+create different debug keys. Android checks the
+[signing certificate](https://developer.android.com/studio/publish/app-signing)
+on an update. If the key changed, uninstall the old build before
+installing the new one. Uninstalling can erase local data.
 
-Fixing this properly means generating a signing key once, keeping it
-somewhere safe, and giving it to CI — worth doing when the app has real
-users, and not worth it before then.
-
-### Use JDK 17, not the 8 Gio's docs ask for
-
-[Gio's install guide](https://gioui.org/doc/install/android) says to use
-OpenJDK 1.8 and that newer Java breaks the build. That advice is stale,
-and following it fails twice over:
-
-- `sdkmanager` refuses to run on anything below 17
-- modern `build-tools` ship a `d8` compiled for class file 55, which a
-  JDK 8 runtime cannot load at all
-
-And the reason 8 was ever needed no longer applies: `gogio` invokes
-`javac` with an explicit `-source 1.8 -target 1.8`, so the bytecode is
-Java 8 whichever JDK compiles it.
-
-### The version has four parts, not three
-
-`gogio -version` wants `major.minor.patch.versioncode`. The fourth is
-Android's integer `versionCode`, and it must INCREASE on every release -
-a phone treats a lower one as a downgrade and refuses to install.
-
-The workflow appends `github.run_number`, which only ever goes up. Your
-`VERSION` file stays ordinary three-part semver; the fourth number is
-CI's business, not something to maintain by hand.
-
-### Two couplings that fail quietly
-
-Neither is checked at build time:
-
-- **`VERSION` drives releases.** CI publishes only when the first line
-  changes on `main`. Push app changes without touching it and no release
-  appears.
-- **The app id** (in the workflow, derived from your module path) is what
-  Android matches on. Change it and a phone treats the next build as a
-  completely different app, installing it alongside the old one.
+For in-place updates, keep a stable signing key and configure the build
+to use it securely. Keep the application ID stable too. The scaffold
+derives `APPID` in the Makefile from the Go module path. Changing it
+installs a separate app.

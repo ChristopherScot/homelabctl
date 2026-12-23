@@ -1,127 +1,78 @@
 # go-tui
 
-A terminal application written in Go — a full-screen interface you
-navigate with the keyboard, rather than a command that prints and exits.
-Think `htop` or `lazygit`.
+Use `go-tui` for a full-screen terminal app with keyboard navigation.
+For a command that prints a result and exits, see [go-cli](go-cli.md).
 
 ```sh
 homelabctl init mytui --runtime go-tui
-```
-
-Not deployed to the cluster. Like a [`go-cli`](go-cli.md), it is
-cross-compiled and published as a downloadable release.
-
-## go-cli or go-tui?
-
-| | `go-cli` | `go-tui` |
-|---|---|---|
-| you run it and | it prints something and exits | it takes over the terminal until you quit |
-| good for | scripts, one-off commands, automation | browsing, monitoring, anything interactive |
-| example | `git commit` | `lazygit` |
-
-If you are not sure, pick `go-cli`. A TUI is more work to write and only
-pays off when someone is going to sit in it.
-
-Everything in [go-cli.md](go-cli.md) about releasing, self-update and
-`VERSION` applies here identically — the two share a release pipeline.
-
-## What you get
-
-```
-mytui/
-  main.go           starts the program
-  model.go          the interface — this is where you work
-  scaffold_test.go  tests
-  update.go         a self-update command, written for you
-  completion.go     tab completion, written for you
-  VERSION           what version this is, and its changelog
-```
-
-A **working, runnable interface** out of the box: a scrollable list with
-filtering, help text and keyboard navigation. Run it and see.
-
-```sh
 cd mytui
 go run .
 ```
 
-`/` filters the list, arrow keys move, `q` quits.
+Move through the list with the arrow keys. Press `/` to filter by name.
+While you type a filter, `q` goes into the search text. Outside the
+filter editor, `q` quits. `Ctrl+C` quits in either mode.
 
-Also included, the same as a `go-cli`:
+In `main.go`, Cobra starts the interface when you run `mytui` without
+arguments. Subcommands like `mytui version` and
+`mytui completion install bash` work without opening the list.
 
-- Automatic updates on launch, before entering the terminal UI; the new
-  version resumes the original invocation.
-- `mytui version`, `mytui update`, `mytui completion install`
-- a release pipeline for macOS and Linux
+## Editing the list
 
-Subcommands still work — `mytui version` prints the version rather than
-launching the interface. Only running `mytui` with no arguments starts
-the UI.
+Start in `model.go`. `newModel` supplies two sample items. Replace them
+with your data. Each `item` exposes a title and description for display
+and a `FilterValue` for search. The list starts at zero width and height.
+The first `tea.WindowSizeMsg` lets `Update` size it to the terminal,
+less the padding in `appStyle`.
 
-## How a TUI is structured
+The scaffold uses [Bubble Tea](https://github.com/charmbracelet/bubbletea)
+v2, [Bubbles](https://github.com/charmbracelet/bubbles) for the list and
+[Lip Gloss](https://github.com/charmbracelet/lipgloss) for styling.
+Match the `charm.land/.../v2` imports in `go.mod` when copying examples.
+For older code, check `UPGRADE_GUIDE_V2.md` in the Bubble Tea module.
 
-It uses [Bubble Tea](https://github.com/charmbracelet/bubbletea), which
-follows a pattern borrowed from the Elm language. Three pieces, all in
-`model.go`:
+| Method | How the starter uses it |
+| --- | --- |
+| `Init() tea.Cmd` | Requests the terminal background color so the list can adapt its styles. |
+| `Update(tea.Msg) (tea.Model, tea.Cmd)` | Handles background, resize and key messages, then passes other input to the list. |
+| `View() tea.View` | Renders the list with padding and sets `AltScreen` on the returned view. |
 
-| piece | what it does |
-|---|---|
-| **the model** | one struct holding all your state |
-| **`Update`** | receives a message, returns the *next* state |
-| **`View`** | draws the current state, and nothing else |
-
-Everything that happens — a key press, a window resize, a background task
-finishing — arrives at `Update` as a message. `Update` does not change
-the current state; it returns a new one. `View` only draws, with no side
-effects of any kind.
-
-**Nothing slow goes in `Update`.** It runs on the event loop, so blocking
-there freezes the interface. Slow work goes in a `tea.Cmd`, which runs
-elsewhere and reports back as another message.
+The app disables the list's built-in quit bindings. Keep the filter check
+ahead of any shortcuts for printable keys. In the `tea.KeyPressMsg`
+case, `break` lets the code below the switch pass the key to `m.list.Update`.
 
 ```go
 case tea.KeyPressMsg:
-    if msg.String() == "q" {
-        return m, tea.Quit
-    }
+	if msg.String() == "ctrl+c" {
+		return m, tea.Quit
+	}
+	if m.list.FilterState() == list.Filtering {
+		break
+	}
+	if key.Matches(msg, quitKey) {
+		return m, tea.Quit
+	}
 ```
 
-## ⚠️ This is Bubble Tea v2
+For a network request or another slow operation, return a `tea.Cmd`.
+Handle its result as a message in `Update` and store the new data in
+the model. Waiting inside `Update` would stop keyboard input and redraws.
 
-Most examples and tutorials online are for v1, **and they will not
-compile here.** The API changed:
+## Testing and releasing
 
-| v1 | v2 |
-|---|---|
-| `Init()` returns `(Model, Cmd)` | returns only `Cmd` |
-| `View()` returns `string` | returns `tea.View` |
-| `tea.KeyMsg` | `tea.KeyPressMsg` |
-| alt-screen is a program option | a field on the View |
+```sh
+make test
+make build
+./mytui version
+```
 
-If you copy code from a blog post and it does not build, this is almost
-certainly why. The upgrade guide is `UPGRADE_GUIDE_V2.md` inside the
-bubbletea module.
+`scaffold_test.go` covers version selection and release lookup. Add tests
+for your messages in a separate file. `make regen` runs `go mod tidy`.
+The project has no service config or deployment manifests.
 
-The scaffold also brings in
-[bubbles](https://github.com/charmbracelet/bubbles) for ready-made
-components (lists, text inputs, spinners) and
-[lipgloss](https://github.com/charmbracelet/lipgloss) for styling.
-
-## Adding to the interface
-
-Start in `model.go`. Add a field to the `model` struct for whatever state
-you need, handle the relevant message in `Update`, and draw it in `View`.
-
-The scaffolded list is a real, working example of all three — read it
-before writing your own.
-
-## The whole repo is yours
-
-Like a CLI, a TUI has no `config.yaml`. Its `make regen` runs
-`go mod tidy` to refresh `go.mod` and `go.sum`. You own all the source files.
-
-## Releasing
-
-Identical to `go-cli`: edit `VERSION`, push, and CI publishes. Users
-update automatically on launch, or explicitly with `mytui update`. See [go-cli.md](go-cli.md#releasing) for the
-details, including the two couplings that fail quietly if broken.
+Set the first line of `VERSION` and push to `main`. If that version has
+no GitHub release, CI publishes macOS and Linux archives. A release
+build checks for updates before starting the interface.
+Run `mytui update --check` to check without installing, or `mytui update` to install
+a newer version. See [Releasing a Go tool](go-cli.md#releasing) for
+monorepo tags and the archive names that `update.go` expects.
