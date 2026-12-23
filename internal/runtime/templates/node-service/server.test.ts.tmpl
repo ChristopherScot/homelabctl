@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import { app, floor } from './server.ts'
 
-// app.inject() drives the real routes and hooks without binding a port.
 after(() => app.close())
 
 test('healthz reports ok', async () => {
@@ -28,13 +27,11 @@ test('metrics are exposed in Prometheus format', async () => {
   const res = await app.inject({ method: 'GET', url: '/metrics' })
 
   assert.equal(res.statusCode, 200)
-  // Convert a missing header to a string so assert.match can report the mismatch.
   assert.match(String(res.headers['content-type']), /text\/plain/)
   assert.match(res.body, /http_requests_total\{[^}]*route="\/"/)
   assert.match(res.body, /nodejs_heap_size_total_bytes/)
 })
 
-// A raw URL in the label could expose a token in the path.
 test('an unrouted path is never used as a label', async () => {
   await app.inject({ method: 'GET', url: '/secret-token-value/deadbeef' })
   const res = await app.inject({ method: 'GET', url: '/metrics' })
@@ -43,7 +40,6 @@ test('an unrouted path is never used as a label', async () => {
   assert.match(res.body, /http_requests_total\{[^}]*route="other"/)
 })
 
-// Check that missing and malformed versions can still reach the route.
 test('the client floor refuses only what it should', async () => {
   const cases: Array<[string, string, string, number]> = [
     ['no floor set', '', '0.1.0', 200],
@@ -70,7 +66,6 @@ test('the client floor refuses only what it should', async () => {
   }
 })
 
-// Health checks and metrics scrapes must work after a MIN_VERSION increase.
 test('probes and metrics survive an impossible floor', async () => {
   const was = floor.minVersion
   floor.minVersion = '99.99.99'
@@ -79,8 +74,7 @@ test('probes and metrics survive an impossible floor', async () => {
       const res = await app.inject({
         method: 'GET',
         url,
-        // Send an old version. Omitting it would also bypass the
-        // check on an ordinary route.
+        // A missing header would bypass the check on any route.
         headers: { 'client-version': '0.0.1' },
       })
       assert.notEqual(res.statusCode, 410, `${url} must never be refused`)

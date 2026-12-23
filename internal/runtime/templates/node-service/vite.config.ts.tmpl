@@ -1,15 +1,11 @@
-// Docker copies dist/server.js into the image without node_modules.
-// Bundle local file: clients so the image needs no sibling directories.
-// CI starts the bundle and checks /healthz.
+// Bundle sibling clients into dist/server.js. The image has no node_modules.
 import { defineConfig } from 'vite'
 
 export default defineConfig({
   build: {
     ssr: true,
-    // Target Node.js 22 syntax. The runtime image uses Node.js 24.
     target: 'node22',
     outDir: 'dist',
-    // The image copies server.js alone, without a separate map.
     sourcemap: false,
     rollupOptions: {
       input: 'server.ts',
@@ -18,12 +14,10 @@ export default defineConfig({
         entryFileNames: 'server.js',
         inlineDynamicImports: true,
       },
-      // Node provides its own built-in modules.
       external: [/^node:/],
     },
   },
   ssr: {
-    // Bundle dependencies that Vite would otherwise leave external.
     noExternal: true,
   },
 })

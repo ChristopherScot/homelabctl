@@ -1,14 +1,11 @@
 package main
 
-// Remove these tests if you remove the MIN_VERSION check from server.go.
-
 import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
-// Scripts and probes can omit Client-Version, even when MIN_VERSION is set.
 func TestClientFloor(t *testing.T) {
 	for _, tc := range []struct {
 		name, floor, sent string
@@ -65,8 +62,7 @@ func TestProbesSurviveAnImpossibleFloor(t *testing.T) {
 	}
 }
 
-// Send an old version. Without the header the request would pass
-// even if /metrics used the same check as the API.
+// A missing header would bypass the check on any route.
 func TestMetricsIsOutsideTheFloor(t *testing.T) {
 	old := minVersion
 	minVersion = "9.9.9"

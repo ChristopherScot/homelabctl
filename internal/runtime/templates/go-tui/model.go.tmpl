@@ -1,11 +1,7 @@
 package main
 
-// Customize the interface here. Test Update by sending messages to a
-// model built with newModel. Run slow work in a tea.Cmd returned by
-// Init or Update to keep the UI responsive.
-//
-// This template uses Bubble Tea v2. See UPGRADE_GUIDE_V2.md in the
-// Bubble Tea module for changes to Init, View and key events.
+// Run slow work in a tea.Cmd so Update can keep handling input. For Bubble
+// Tea v2 API changes, see UPGRADE_GUIDE_V2.md in the module.
 
 import (
 	"charm.land/bubbles/v2/key"
@@ -14,7 +10,6 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// The list searches each item by name when you press /.
 type item struct {
 	name string
 	desc string
@@ -24,10 +19,8 @@ func (i item) Title() string       { return i.name }
 func (i item) Description() string { return i.desc }
 func (i item) FilterValue() string { return i.name }
 
-// Update subtracts this padding when sizing the list.
 var appStyle = lipgloss.NewStyle().Padding(1, 2)
 
-// Update and both help views share this binding.
 var quitKey = key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit"))
 
 type model struct {
@@ -40,35 +33,29 @@ func newModel() model {
 		item{name: "second", desc: "see the Cmd note in Init"},
 	}
 
-	// WindowSizeMsg supplies the dimensions. Start with dark styles
-	// until the terminal reports its background color.
 	l := list.New(items, newDelegate(true), 0, 0)
 	l.Title = "{{ .Name }}"
 
 	// Let Update handle quitting so the list cannot add its own shortcuts.
 	l.DisableQuitKeybindings()
 
-	// Include our quit key in both help views.
 	l.AdditionalShortHelpKeys = func() []key.Binding { return []key.Binding{quitKey} }
 	l.AdditionalFullHelpKeys = l.AdditionalShortHelpKeys
 
 	return model{list: l}
 }
 
-// newDelegate styles rows for the current terminal background.
 func newDelegate(isDark bool) list.DefaultDelegate {
 	d := list.NewDefaultDelegate()
 	d.Styles = list.NewDefaultItemStyles(isDark)
 	return d
 }
 
-// Init requests the terminal background color. To load items at startup,
-// combine this request and a loader Cmd with tea.Batch.
+// Use tea.Batch to load items alongside the background color request.
 func (m model) Init() tea.Cmd {
 	return tea.RequestBackgroundColor
 }
 
-// Update handles terminal events and forwards other messages to the list.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
@@ -83,7 +70,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyPressMsg:
-		// Ctrl+C quits even while you edit the filter.
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
@@ -101,7 +87,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// View renders the list in the alternate screen buffer.
 func (m model) View() tea.View {
 	v := tea.NewView(appStyle.Render(m.list.View()))
 	v.AltScreen = true

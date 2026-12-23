@@ -1,13 +1,9 @@
-# Test the project before publishing a release. The update command in
-# update.go expects an archive for each supported platform.
 name: {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # Keep both path lists in sync so PRs test the same changes as main.
-    # If you add a local replace directive in go.mod,
-    # include the sibling directory in both lists.
+    # Add sibling modules from go.mod replace directives to both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -18,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read{{ if .PathFilter }}
-    # Run shell commands beside the service's go.mod. Action inputs such
-    # as go-version-file still need paths from the repository root.
+    # Action inputs resolve from the repo root even when shell steps run in
+    # the service directory.
     defaults:
       run:
         working-directory: {{ .PathFilter }}{{ end }}
@@ -27,7 +23,6 @@ jobs:
       - uses: actions/checkout@v4
 {{ .BuildSteps }}
   release:
-    # Manual runs can retry a failed release on main.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
@@ -36,8 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Check GitHub for the release itself. A diff of VERSION would miss
-      # a retry after a failed build and needs a previous commit.
+      # Checking the release itself works on the first commit and on retries.
       - name: Release unless this version is already published
         id: gate
         env:
@@ -45,9 +39,8 @@ jobs:
         run: |
           version=$(head -n1 {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}VERSION)
           tag="{{ if .PathFilter }}{{ .Name }}/{{ end }}$version"
-          # Publish on GitHub's "Not Found" response. Other errors must
-          # stop the job because the release action can overwrite assets
-          # on an existing release.
+          # Only "Not Found" means publish. Treating other errors as a missing
+          # release could overwrite existing assets.
           if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
             echo "release already exists for $tag"
             go=false
@@ -69,7 +62,6 @@ jobs:
           cache: true
           cache-dependency-path: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.sum
       # Keep the archive name and binary path in sync with update.go.
-      # Stamp the version so the binary can check for updates.
       - name: Cross-compile
         if: steps.gate.outputs.go == 'true'{{ if .PathFilter }}
         working-directory: {{ .PathFilter }}{{ end }}
@@ -87,8 +79,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.go == 'true'
         with:
-          # Prefix monorepo tags with the service name so two tools can
-          # release the same version without overwriting checksums.txt.
+          # Prefix monorepo tags so tools at the same version can each publish
+          # checksums.txt.
           tag_name: {{ if .PathFilter }}{{ .Name }}/{{ end }}${{ "{{" }} steps.gate.outputs.version {{ "}}" }}
           files: |
             {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}{{ .Name }}_*.tar.gz

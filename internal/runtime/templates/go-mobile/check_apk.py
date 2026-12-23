@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Check the layout of a signed APK.
-
-Native libraries must use uncompressed ZIP entries aligned to 16 KB.
-Check for the manifest, classes.dex and a signature file as well.
-The Makefile runs apksigner to verify the signature.
-"""
+"""Check APK contents and 16 KB alignment. The Makefile runs apksigner to verify the signature."""
 import struct
 import sys
 import zipfile

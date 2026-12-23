@@ -1,5 +1,3 @@
-# {{ .Name }}
-#
 # Put project-specific targets in Makefile.local.
 
 SHELL := /bin/bash
@@ -26,12 +24,10 @@ APPID   ?= {{ .AppID }}
 APPNAME ?= {{ .Title }}
 MINSDK  ?= 31
 
-# Increase VERSION_CODE for each release. Android treats a lower value
-# as a downgrade.
+# Increase VERSION_CODE for each release to avoid an Android downgrade.
 VERSION_CODE ?= 1
 VERSION      ?= $(shell head -n1 VERSION 2>/dev/null || echo v0.0.1)
 
-# Pick the newest installed build tools unless the caller specifies a path.
 BUILD_TOOLS ?= $(shell ls -d "$(ANDROID_HOME)"/build-tools/* 2>/dev/null | sort -V | tail -1)
 APKSIGNER   ?= $(BUILD_TOOLS)/apksigner
 KEYSTORE    ?= $(HOME)/.android/debug.keystore
@@ -39,7 +35,6 @@ KEYSTORE    ?= $(HOME)/.android/debug.keystore
 .PHONY: build
 build: build-$(TARGET)
 
-# Name the output so make clean can remove the binary.
 .PHONY: build-desktop
 build-desktop:
 	go build -o {{ .BinaryName }} .
@@ -90,12 +85,8 @@ apk-tools:
 	command -v python3 >/dev/null || { echo "no python3 - needed to repack the APK"; fail=1; }; \
 	[ $$fail = 0 ] || exit 1
 
-# Check for api.NewClient( in Go code and comments. The pattern skips
-# otherapi.NewClient( and misses calls through an import alias. Ignore
-# api/ (generated code) and tests, where retries can skew request counts
-# and the circuit breaker can carry state between cases.
-#
-# grep exits 1 for no matches. Treat errors running grep as failures.
+# Tests can bypass retries to count requests. grep also matches comments and
+# misses aliased imports. Exit 1 means no matches.
 .PHONY: test
 test:
 	@grep -rnE --include='*.go' --exclude='*_test.go' --exclude-dir=api '(^|[^[:alnum:]_])api\.NewClient\(' . ; \

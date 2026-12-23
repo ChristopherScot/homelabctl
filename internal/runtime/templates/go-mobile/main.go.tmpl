@@ -1,12 +1,4 @@
-// {{ .Name }}
 package main
-
-// Run this Gio app on the desktop with `go run .` or build an Android
-// package with `make apk`.
-//
-// THIS WHOLE REPO IS YOURS. CI reads the first line of VERSION for the
-// release tag. Keep the app ID ({{ .AppID }}) stable so Android
-// recognizes the next build as the same app.
 
 import (
 	"log"
@@ -22,7 +14,6 @@ import (
 	"gioui.org/widget/material"
 )
 
-// The APK build sets version with -ldflags.
 var version = "dev"
 
 func main() {
@@ -57,7 +48,6 @@ func loop(w *app.Window) error {
 	}
 }
 
-// ui holds the counter and button state between frames.
 type ui struct {
 	count  int
 	button widget.Clickable

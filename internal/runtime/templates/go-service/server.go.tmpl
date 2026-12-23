@@ -1,9 +1,7 @@
 package main
 
-// For a proxy or WebSocket service, you can replace the generated router
-// here. Keep func handler() (http.Handler, error), the configured probe
-// paths and /metrics. Record requests and latency in the new handler
-// or remove the unused collectors.
+// If you replace the router, keep handler() (http.Handler, error), the probe
+// paths and /metrics. Wire up the collectors or remove them.
 
 import (
 	"context"
@@ -23,8 +21,7 @@ import (
 	"{{ .Module }}/api"
 )
 
-// Operation IDs bound the number of label values. Raw paths can expose
-// tokens and create a new time series for each ID.
+// Raw paths can leak tokens and create a time series per ID.
 var (
 	requests = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "http_requests_total",
@@ -38,7 +35,6 @@ var (
 	}, []string{"operation", "method"})
 )
 
-// service implements the generated api.Handler.
 type service struct{}
 
 func (service) GetHealthz(context.Context) (*api.Health, error) {
@@ -49,8 +45,8 @@ func (service) GetRoot(context.Context) (*api.Identity, error) {
 	return &api.Identity{Service: "{{ .Name }}", Version: version}, nil
 }
 
-// NewError logs the handler error and returns its text to the caller.
-// Keep secrets and internal details out of the error message.
+// NewError returns the error text to the caller. Keep secrets and internal
+// details out of it.
 func (service) NewError(_ context.Context, err error) *api.ErrorStatusCode {
 	slog.Error("handler failed", "err", err)
 
@@ -60,10 +56,9 @@ func (service) NewError(_ context.Context, err error) *api.ErrorStatusCode {
 	}
 }
 
-// observe measures handler calls. It infers 200 or 500 from the error,
-// so the status label can differ from the final HTTP response.
+// observe infers 200 or 500 from the handler error. The final HTTP status can
+// differ.
 func observe(req middleware.Request, next middleware.Next) (middleware.Response, error) {
-	// Exclude frequent probe requests from logs and metrics.
 	if req.OperationID == "getHealthz" {
 		return next(req)
 	}
@@ -86,24 +81,20 @@ func observe(req middleware.Request, next middleware.Next) (middleware.Response,
 		"status", status,
 		"client", clientName(req.Raw),
 		"client_version", req.Raw.Header.Get(ClientVersionHeader),
-		// Keep sub-millisecond durations visible.
 		"duration_ms", float64(elapsed.Nanoseconds())/1e6)
 	return resp, err
 }
 
-// Generated clients identify the caller and its API version.
 const (
 	ClientNameHeader    = "Client-Name"
 	ClientVersionHeader = "Client-Version"
 )
 
-// Set MIN_VERSION and restart the process to change the oldest
-// supported client version. Leave it empty to disable the check.
+// Restart after changing MIN_VERSION. An empty value disables the check.
 var minVersion = os.Getenv("MIN_VERSION")
 
-// tooOld lets unversioned requests such as probes through. It also
-// allows requests if either version is invalid. Go's semver package
-// requires a leading v, which clients built from the starter spec omit.
+// Allow missing or invalid versions. Go's semver requires a leading v, which
+// generated clients omit.
 func tooOld(r *http.Request) bool {
 	if minVersion == "" {
 		return false
@@ -119,8 +110,6 @@ func tooOld(r *http.Request) bool {
 	return semver.Compare(got, floor) < 0
 }
 
-// clientName relies on Client-Name. A User-Agent may identify a
-// library shared by several services.
 func clientName(r *http.Request) string {
 	if n := r.Header.Get(ClientNameHeader); n != "" {
 		return n
@@ -139,9 +128,8 @@ func handler() (http.Handler, error) {
 	return mux, nil
 }
 
-// refuseOldClients runs before the router so it can send a 410.
-// A plain Go error from observe would go through NewError as a 500.
-// The mux serves /metrics separately.
+// Reject old clients before routing. NewError would turn an error from
+// observe into a 500.
 func refuseOldClients(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tooOld(r) {

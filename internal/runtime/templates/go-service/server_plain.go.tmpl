@@ -1,8 +1,7 @@
 package main
 
-// Register routes in handler(). The default probes use /healthz.
-// Pass a fixed name or route pattern to observe. Raw paths can expose
-// tokens and create a new time series for each ID.
+// Pass a route pattern or fixed name to observe. Raw paths can leak tokens
+// and create a time series per ID.
 
 import (
 	"encoding/json"
@@ -32,8 +31,7 @@ var (
 	}, []string{"route", "method"})
 )
 
-// statusRecorder captures explicit status codes because ResponseWriter
-// has no getter. The default is 200 for handlers that only call Write.
+// ResponseWriter has no status getter. Write without WriteHeader implies 200.
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -44,7 +42,6 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// observe checks the client version before logging and measuring a handler call.
 func observe(route string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if tooOld(req) {
@@ -73,24 +70,20 @@ func observe(route string, next http.HandlerFunc) http.HandlerFunc {
 			"status", rec.status,
 			"client", clientName(req),
 			"client_version", req.Header.Get(ClientVersionHeader),
-			// Keep sub-millisecond durations visible.
 			"duration_ms", float64(elapsed.Nanoseconds())/1e6)
 	}
 }
 
-// Generated clients identify the caller and its API version.
 const (
 	ClientNameHeader    = "Client-Name"
 	ClientVersionHeader = "Client-Version"
 )
 
-// Set MIN_VERSION and restart the process to change the oldest
-// supported client version. Leave it empty to disable the check.
+// Restart after changing MIN_VERSION. An empty value disables the check.
 var minVersion = os.Getenv("MIN_VERSION")
 
-// tooOld allows requests with a missing or invalid version and skips
-// the check if the minimum is invalid. Go's semver package requires
-// a leading v, which clients built from the starter spec omit.
+// Allow missing or invalid versions. Go's semver requires a leading v, which
+// generated clients omit.
 func tooOld(r *http.Request) bool {
 	if minVersion == "" {
 		return false
@@ -106,8 +99,6 @@ func tooOld(r *http.Request) bool {
 	return semver.Compare(got, floor) < 0
 }
 
-// clientName relies on Client-Name. A User-Agent may identify a
-// library shared by several services.
 func clientName(r *http.Request) string {
 	if n := r.Header.Get(ClientNameHeader); n != "" {
 		return n
@@ -126,13 +117,12 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 func handler() (http.Handler, error) {
 	mux := http.NewServeMux()
 
-	// Keep probes and scrapes outside observe to skip version checks,
-	// request logs and HTTP metrics.
+	// Keep probes and scrapes outside observe so a version change cannot
+	// block them.
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// With metrics enabled, the deployment points scrapers here.
 	mux.Handle("GET /metrics", promhttp.Handler())
 
 	mux.HandleFunc("GET /{$}", observe("root", func(w http.ResponseWriter, _ *http.Request) {

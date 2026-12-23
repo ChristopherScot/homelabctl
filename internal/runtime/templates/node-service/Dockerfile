@@ -1,30 +1,23 @@
-# Build with npm and TypeScript, then copy the bundle into a distroless
-# Node.js image. Both stages use floating tags. Pin their digests to
-# control when base images change.
+# Pin both base images by digest to control upgrades.
 FROM node:24-alpine AS build
 
 WORKDIR /repo
 
-# Build from the repository root so the context includes sibling
-# clients linked via file:../<api>/clients/ts.
+# Build from the repository root to include sibling file: dependencies.
 COPY . .
 
 WORKDIR /repo{{ if ne .ServiceDir "." }}/{{ .ServiceDir }}{{ end }}
 
-# Build local packages before npm links them. Their entry points can
-# refer to files under dist/.
+# Local packages can export files that exist only after a build.
 RUN sh scripts/build-clients.sh
 
-# The build stage needs the dev dependencies for Vite and TypeScript.
 RUN npm ci
 
-# Vite bundles dependencies into server.js so the runtime image can
-# omit node_modules and its symlinks to sibling packages.
+# The runtime image ships only the bundle, without node_modules or symlinks.
 RUN npm run build
 
 FROM gcr.io/distroless/nodejs24-debian12:nonroot
 
-# CI passes the commit SHA as VERSION for the server logs.
 ARG VERSION=dev
 ENV VERSION=$VERSION
 
@@ -33,5 +26,4 @@ COPY --from=build --chown=65532:65532 /repo/{{ .ServiceDir }}/dist/server.js ./
 
 USER 65532:65532
 EXPOSE {{ .Port }}
-# The distroless entrypoint runs Node.js.
 CMD ["server.js"]

@@ -1,11 +1,9 @@
-# Use publish.yaml for each package's npm trusted publisher. The
-# workflow filename is part of the trust configuration. One workflow
-# at the repository root handles all generated TypeScript clients.
+# All TypeScript clients share publish.yaml. npm trusted publishing checks
+# this filename.
 name: publish
 
 on:
-  # A v* tag pushed with the build workflow's GITHUB_TOKEN does
-  # not trigger this workflow. Use the manual trigger below.
+  # GITHUB_TOKEN tag pushes skip this workflow. Run it manually on the tag.
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -15,14 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Request an OIDC token for npm trusted publishing.
       id-token: write
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          # Use Node.js 24 for a version of npm that supports trusted publishing.
           node-version: 24
           registry-url: https://registry.npmjs.org
 
@@ -32,24 +28,19 @@ jobs:
 
           found=0
           published=0
-          # Search for clients/ts/package.json at the repo root and
-          # under service directories.
           while IFS= read -r pkg; do
             found=$((found + 1))
             dir=$(dirname "$pkg")
             name=$(node -p "require('./$pkg').name")
             version=$(node -p "require('./$pkg').version")
 
-            # A run checks every client, including packages already
-            # published at the current version.
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version already on npm"
               continue
             fi
 
             echo "publishing $name@$version"
-            # Install dev dependencies first. npm publish runs prepack,
-            # which invokes the TypeScript compiler.
+            # prepack needs the TypeScript compiler from devDependencies.
             ( cd "$dir" && npm install --no-audit --no-fund && npm publish --provenance )
             published=$((published + 1))
           done < <(find . -path '*/clients/ts/package.json' -not -path './node_modules/*' | sort)

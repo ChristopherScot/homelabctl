@@ -1,5 +1,5 @@
-# Run make regen after editing the spec. The Go compiler checks that
-# the service in server.go implements the generated api.Handler.
+# Run make regen after editing the spec. Implement new api.Handler methods in
+# server.go.
 openapi: 3.0.3
 info:
   title: "{{ .Name }}"
@@ -63,8 +63,8 @@ components:
         version:
           type: string
 
-    # Sharing this default error response lets handlers return a Go
-    # error. The service's NewError method builds the response.
+    # This shared response lets handlers return Go errors via
+    # service.NewError.
     Error:
       type: object
       required: [message]

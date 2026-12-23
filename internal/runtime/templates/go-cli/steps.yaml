@@ -4,7 +4,6 @@
           cache: true
           cache-dependency-path: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.sum
 
-      # Keep the checks in the Makefile so developers can run them locally.
       - name: Test
         run: make test
 

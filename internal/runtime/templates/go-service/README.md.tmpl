@@ -20,8 +20,7 @@ go install github.com/bokwoon95/wgo@latest
 wgo run .
 ```
 
-CI builds a separate Linux binary for the Docker image. If you build the
-image locally, compile `bin/app` for the target platform first.
+For a local Docker build, compile the Linux binary as CI does.
 
 ```sh
 CGO_ENABLED=0 GOOS=linux go build -o bin/app .
@@ -30,26 +29,20 @@ docker build .
 
 ## Testing
 
-```sh
-make test
-```
+Run `make test` for the same checks as CI. It runs `go vet ./...`, tests
+with the race detector and flags direct calls to `api.NewClient`.
+Add local targets in `Makefile.local`.
 
-CI runs the same target. It checks for direct calls to `api.NewClient`,
-runs `go vet ./...` and tests with the race detector. Put project-specific
-targets in `Makefile.local`.
-
-The constructor check uses grep, so it also matches comments and misses
-aliased imports. It skips directories named `api` and files ending in
-`_test.go`. Tests can use the bare constructor against an `httptest`
-server when they need to count requests without retries.
+The constructor check uses grep. It matches comments, misses aliased
+imports and skips `api/` and `*_test.go`. Tests can bypass retries to
+count requests against an `httptest` server.
 
 {{ if .Spec -}}
 ## Changing the API
 
-Edit `openapi.yml` and bump `info.version` when the API changes. Run
-`homelabctl regen`, implement new operations in `server.go` and commit the
-generated files with the spec. The compiler checks that `service` implements
-`api.Handler`. A missing method breaks the build.
+Edit `openapi.yml`, bump `info.version` and run `homelabctl regen`.
+Implement new `api.Handler` methods in `server.go` or the build will fail.
+Commit the generated files with the spec.
 
 | File or directory | What it contains |
 | --- | --- |
@@ -88,8 +81,8 @@ Use a context deadline to bound the whole call, including any wait.
 
 ### Circuit breaking
 
-Circuit breaking is off by default. To enable it and use exponential
-backoff, pass both options.
+Circuit breaking defaults to off. To enable it with exponential backoff,
+pass both options.
 
 ```go
 c, err := api.New(url, "your-service-name",
@@ -112,16 +105,14 @@ c, err := api.New(url, "your-service-name", api.WithBreakerPolicy(p))
 
 ### Testing and tracing
 
-Pass the client to the code that uses it. Tests can supply an
-`http.RoundTripper` that answers from memory while keeping the retry and
-timeout policies in effect.
+To test retries and timeouts without a network call, supply an
+`http.RoundTripper` that answers from memory.
 
 ```go
 c, err := api.New(url, "your-service-name", api.WithTransport(canned))
 ```
 
-For OpenTelemetry tracing, wrap the transport. Retries happen above it,
-so each attempt gets its own span.
+Wrap the transport to give each attempt its own OpenTelemetry span.
 
 ```go
 api.WithTransport(otelhttp.NewTransport(http.DefaultTransport))
@@ -139,9 +130,8 @@ creates the repository tag. A sibling service may already have used
 it for a different commit. Create the module tag on this service's
 release commit and choose that tag when publishing the npm client.
 {{ end }}
-After pushing the workflow, publish the TypeScript client once from the
-service directory. Sign in to npm with an account that can publish under
-`@{{ .NPMScope }}`. The package is public.
+For the first public release, sign in to npm with publish access to
+`@{{ .NPMScope }}`. Push the workflow, then run this from the service directory.
 
 ```sh
 (cd clients/ts && npm ci && npm publish)
@@ -163,7 +153,7 @@ It listens for `v*` tag pushes, but CI uses `GITHUB_TOKEN`. GitHub
 Each run checks every `clients/ts` package in the repository and skips
 versions already on npm.
 
-Once both clients are available, callers can install a specific version.
+Install a specific release with either command.
 
 ```sh
 go get {{ .Module }}/api@v0.2.0
@@ -195,6 +185,5 @@ homelabctl check deploy   # validate the manifests
 homelabctl status         # check Argo CD sync and health with cluster access
 ```
 
-When the build passes on `main`, CI pushes the image to GHCR.
-For services registered with Argo CD, Image Updater tracks the image
-digest and Argo CD syncs the deployment.
+CI pushes successful `main` builds to GHCR. For registered services,
+Image Updater tracks the digest and Argo CD syncs the deployment.

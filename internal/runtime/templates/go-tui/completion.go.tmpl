@@ -9,9 +9,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// completionInstallCmd adds the completion hook to a Bash or Zsh startup file
-// if missing. For fish it creates the directory and returns an error with the
-// command to run.
+// For fish, create the directory and return the install command as an error.
 func completionInstallCmd(binary string) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{
@@ -42,7 +40,6 @@ func installCompletion(binary, shell, file string) error {
 		rc = filepath.Join(home, ".bashrc")
 		line = fmt.Sprintf("source <(%s completion bash)", binary)
 	case "fish":
-		// fish loads scripts from its completions directory.
 		dir := filepath.Join(home, ".config", "fish", "completions")
 		if file != "" {
 			dir = filepath.Dir(file)
