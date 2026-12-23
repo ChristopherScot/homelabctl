@@ -27,8 +27,10 @@ func TestGoMakefileTestRefusesOgensConstructor(t *testing.T) {
 			dir := t.TempDir()
 			writeFile(t, filepath.Join(dir, "Makefile"), makefile)
 
+			// The comment must match the guard's pattern to test --exclude-dir=api.
 			writeFile(t, filepath.Join(dir, "api", "oas_client_gen.go"), `package api
 
+// Prefer api.NewClient(serverURL) over NewClient.
 func NewClient() {}
 `)
 			writeFile(t, filepath.Join(dir, "main.go"), `package main
