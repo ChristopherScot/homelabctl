@@ -50,6 +50,7 @@ func (e embedded) Name() string           { return e.name }
 func (e embedded) SupportsHardened() bool { return e.hardened }
 func (e embedded) GeneratesClients() bool { return len(e.generateClients) > 0 }
 
+// Generate returns the client generation commands, or nil without a spec.
 func (e embedded) Generate(p Params) [][]string {
 	if !p.Spec {
 		return nil
@@ -57,6 +58,7 @@ func (e embedded) Generate(p Params) [][]string {
 	return e.generateClients
 }
 
+// SpecFiles returns the sorted paths regen may replace from templates.
 func (e embedded) SpecFiles() []string {
 	var out []string
 	for _, t := range e.files {
@@ -126,6 +128,7 @@ func (e embedded) render(name string, p Params) string {
 	return buf.String()
 }
 
+// Artifacts renders the starter files, workflows and optional Dockerfile.
 func (e embedded) Artifacts(p Params) Artifacts {
 	a := Artifacts{Files: e.renderFiles(p), Deployable: e.deployable, SelfUpdates: e.selfUpdates}
 	a.Files = append(a.Files, e.clientFiles(p)...)

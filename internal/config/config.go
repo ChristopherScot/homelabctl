@@ -197,11 +197,13 @@ type EnvValue struct {
 	Secret *SecretKeyRef
 }
 
+// SecretKeyRef names a key in a Kubernetes Secret in the pod's namespace.
 type SecretKeyRef struct {
 	Name string `yaml:"name"`
 	Key  string `yaml:"key"`
 }
 
+// EnvLiteral returns an [EnvValue] that uses v directly.
 func EnvLiteral(v string) EnvValue { return EnvValue{Literal: v} }
 
 // UnmarshalYAML accepts a scalar or a secretKeyRef with both name and key.
@@ -225,6 +227,7 @@ func (v *EnvValue) UnmarshalYAML(value *yaml.Node) error {
 	return nil
 }
 
+// MarshalYAML returns a literal scalar or a secretKeyRef mapping.
 func (v EnvValue) MarshalYAML() (any, error) {
 	if v.Secret != nil {
 		return map[string]any{"secretKeyRef": v.Secret}, nil
@@ -399,10 +402,13 @@ type ScaleToZero struct {
 	WakingPage string `yaml:"wakingPage,omitempty"`
 }
 
+// DefaultIdleSeconds sets KEDA's cooldown before scaling to zero.
 const DefaultIdleSeconds = 900
 
 const (
+	// KindService selects a Deployment and its Service.
 	KindService = "service"
+	// KindCronJob selects a CronJob that runs on the configured schedule.
 	KindCronJob = "cronjob"
 
 	// DefaultMinVersion leaves MIN_VERSION unset unless env supplies it.
@@ -414,8 +420,10 @@ var validKinds = map[string]bool{KindService: true, KindCronJob: true}
 // DefaultPort is the container port for a service. CronJobs get no default port.
 const DefaultPort = 3000
 
+// DefaultProbePath is the health endpoint in the web service templates.
 const DefaultProbePath = "/healthz"
 
+// IsCronJob reports whether the workload runs on a schedule.
 func (c *Config) IsCronJob() bool { return c.Kind == KindCronJob }
 
 var nameRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`)

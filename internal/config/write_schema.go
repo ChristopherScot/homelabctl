@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 )
 
+// SchemaFileName names the editor copy of [Schema] beside config.yaml.
 const SchemaFileName = "config.schema.json"
 
 // WriteSchema refreshes the editor copy in dir, replacing local edits. [Load]

@@ -14,6 +14,7 @@ import (
 // Generated clients use the same version.
 const InitialSpecVersion = "0.1.0"
 
+// File holds a scaffold file's contents and its project-relative path.
 type File struct {
 	Path string
 	Body string
@@ -51,6 +52,7 @@ func (p Params) HeyAPIVersion() string { return codegen.HeyAPIVersion }
 // cannot change CI output.
 const OapiGenVersion = "v0.1.4"
 
+// OapiGenCommand returns the go run command pinned to [OapiGenVersion].
 func (p Params) OapiGenCommand() string {
 	return "go run github.com/ChristopherScot/oapi-gen@" + OapiGenVersion
 }
@@ -60,6 +62,7 @@ func (p Params) OapiGenCommand() string {
 // hardcoded clients/ts paths before moving it.
 const TSClientDir = "clients/ts"
 
+// TSClientDir gives templates the client directory relative to the service.
 func (p Params) TSClientDir() string { return TSClientDir }
 
 // TSClientSpecPath locates openapi.yml relative to the client package.
@@ -198,6 +201,7 @@ func (p Params) NPMScope() string {
 	return strings.ToLower(p.Owner)
 }
 
+// NPMPackage returns the scoped name of the TypeScript client package.
 func (p Params) NPMPackage() string {
 	return "@" + p.NPMScope() + "/" + p.Name + "-client"
 }
@@ -226,6 +230,7 @@ type Artifacts struct {
 
 // Runtime describes how to scaffold and build one type of project.
 type Runtime interface {
+	// Name identifies the runtime in config.yaml and on the command line.
 	Name() string
 
 	// GeneratesClients distinguishes code generation from a
@@ -236,6 +241,7 @@ type Runtime interface {
 	// and code generated from it.
 	SpecFiles() []string
 
+	// Artifacts renders the project files and workflows for p.
 	Artifacts(p Params) Artifacts
 
 	// SupportsHardened reports whether the image can run as UID 65532 with

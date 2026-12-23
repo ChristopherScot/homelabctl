@@ -22,6 +22,7 @@ import (
 // templates could consume ESO expressions.
 const ImagePlaceholder = "{{ .ImageURL }}"
 
+// Output holds a file and its path relative to the manifest directory.
 type Output struct {
 	Path string
 	Body string

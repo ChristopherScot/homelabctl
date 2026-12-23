@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/vault-client-go/schema"
 )
 
+// Client reads and writes Vault ACL policies and Kubernetes auth roles.
 type Client struct {
 	api  *vault.Client
 	addr string

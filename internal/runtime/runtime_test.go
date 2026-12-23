@@ -1115,8 +1115,9 @@ func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
 	}
 }
 
-// Rewriting openapi.yml once erased a service's endpoints. Only
-// generate_clients.go belongs to regen.
+// Rewriting openapi.yml once erased a service's endpoints. Of the two Go
+// directive files, regen manages only generate_clients.go. Authors can
+// add custom generators to generate.go.
 func TestRegenRewritesOnlyGeneratedFiles(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
