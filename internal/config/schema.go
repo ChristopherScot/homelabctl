@@ -47,7 +47,7 @@ const Schema = `{
     },
     "namespace": { "type": "string", "description": "Defaults to the service name." },
     "replicas": { "type": "integer", "minimum": 1, "default": 1, "description": "Number of pods to run. With scaleToZero, this sets the maximum." },
-    "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 3000 },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535, "default": 3000, "description": "Services default to port 3000. CronJobs have no default port." },
     "hardened": {
       "type": "boolean",
       "default": true,
@@ -180,8 +180,8 @@ const Schema = `{
       "additionalProperties": false,
       "properties": {
         "cpuRequest": { "type": "string", "default": "10m" },
-        "memoryRequest": { "type": "string", "default": "32Mi" },
-        "memoryLimit": { "type": "string", "default": "64Mi" }
+        "memoryRequest": { "type": "string", "default": "32Mi", "description": "Defaults to 96Mi for node-service and 32Mi otherwise." },
+        "memoryLimit": { "type": "string", "default": "64Mi", "description": "Defaults to 256Mi for node-service and 64Mi otherwise." }
       }
     },
     "patches": {

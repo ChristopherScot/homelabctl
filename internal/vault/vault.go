@@ -32,6 +32,7 @@ var ErrNoAddress = errors.New("VAULT_ADDR is not set")
 var ErrNotFound = errors.New("not found")
 
 // New configures a client for VAULT_ADDR with the given token.
+// It returns [ErrNoAddress] if VAULT_ADDR is unset or blank.
 func New(token string) (*Client, error) {
 	addr := strings.TrimSpace(os.Getenv("VAULT_ADDR"))
 	if addr == "" {

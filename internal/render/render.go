@@ -303,9 +303,10 @@ func resourceNames(out []Output) []string {
 // skips the app.
 func kustomization(c *config.Config, out []Output) string {
 	var b strings.Builder
-	b.WriteString("# Argo CD uses this Kustomization to apply the image digest that\n")
-	b.WriteString("# Image Updater records on the live Application. This file\n")
-	b.WriteString("# keeps the latest tag between builds.\n")
+	b.WriteString("# Image Updater pins the digest for :latest on the live Argo CD\n")
+	b.WriteString("# Application in spec.source.kustomize.images. Argo CD uses this\n")
+	b.WriteString("# Kustomization to apply it. Without this file, Argo CD treats the\n")
+	b.WriteString("# manifests as a plain directory and Image Updater skips the app.\n")
 	b.WriteString("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n")
 	for _, n := range resourceNames(out) {
 		fmt.Fprintf(&b, "  - %s\n", n)

@@ -48,8 +48,8 @@ func TestAlwaysRendersKustomizationWithImages(t *testing.T) {
 	if k == "" {
 		t.Fatal("no kustomization.yaml rendered")
 	}
-	if !strings.Contains(k, "images:") {
-		t.Error("kustomization.yaml has no images: block for image-updater to write")
+	if !regexp.MustCompile(`(?m)^images:`).MatchString(k) {
+		t.Error("kustomization.yaml has no images: block")
 	}
 	if !strings.Contains(k, "ghcr.io/o/svc") {
 		t.Error("kustomization.yaml images: does not name the image")

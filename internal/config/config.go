@@ -349,10 +349,8 @@ func IngressHosts(names ...string) []IngressHost {
 }
 
 // vaultPathProblem reports a malformed Vault path or returns an empty string.
-// Both the per-service and per-key paths go into the Vault policy and the
-// ExternalSecret. A wildcard can change the policy's scope while ESO looks for
-// a literal key such as shlink/*. This check catches configuration mistakes.
-// Vault enforces access.
+// Both the Vault policy and the ExternalSecret need a literal path to the
+// same secret. Check the service default and each per-key override.
 func vaultPathProblem(path string) string {
 	switch {
 	case strings.ContainsAny(path, "*+"):
@@ -461,7 +459,7 @@ const (
 
 var validKinds = map[string]bool{KindService: true, KindCronJob: true}
 
-// DefaultPort is the service port. Keep it in sync with the schema.
+// DefaultPort is the container port for a service. CronJobs get no default port.
 const DefaultPort = 3000
 
 // DefaultProbePath is the health endpoint in the service templates.
