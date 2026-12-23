@@ -232,7 +232,11 @@ An older scaffold's `vite.config.ts` may still set
 regen never rewrites it. Delete the `resolve` block. It makes vite
 resolve the client through `node_modules`, which vite's watcher
 ignores, so `npm run dev` keeps running the old client after
-`make client`.
+`make client`. This page used to recommend more of the same, which a
+service may have added by hand: `preserveSymlinks` in any other vite
+config, and `--preserve-symlinks` on `node` scripts such as `start` and
+`dev:fast`. Remove those too - with the flag, `node --watch` does not
+restart on the rebuilt client either.
 
 ## Deploying
 
