@@ -13,6 +13,7 @@ help:
 	@echo "  make test       NewClient guard, vet and tests (what CI runs)"
 	@echo "  make run        run it (make run ARGS='--help')"
 	@echo "  make apk        build an installable Android APK"
+	@echo "  make apk-check  check the Android SDK, Java and Python 3"
 	@echo "  make regen      tidy go.mod and go.sum"
 	@echo "  make clean      remove build output"
 ifneq (,$(wildcard Makefile.local))
@@ -49,7 +50,7 @@ build-desktop:
 # gogio wants major.minor.patch.versioncode - FOUR components. Three is
 # rejected with an error that does not say which one is missing.
 .PHONY: build-apk
-build-apk: apk-tools
+build-apk: apk-check
 	@command -v gogio >/dev/null || go install gioui.org/cmd/gogio@latest
 	gogio -target android -appid $(APPID) -name '$(APPNAME)' \
 		-version "$(patsubst v%,%,$(VERSION)).$(VERSION_CODE)" \
@@ -84,15 +85,15 @@ repack:
 
 # Report missing tools up front, or the build reaches apksigner and fails
 # with "command not found" that says nothing about the Android SDK.
-.PHONY: apk-tools
-apk-tools:
+.PHONY: apk-check
+apk-check:
 	@fail=0; \
 	[ -n "$(ANDROID_HOME)" ] || { \
 		echo "ANDROID_HOME is unset - the Android SDK is needed to build an APK"; fail=1; }; \
 	[ -n "$(BUILD_TOOLS)" ] || { \
 		echo "no build-tools under $(ANDROID_HOME) - install them with sdkmanager"; fail=1; }; \
-	command -v java >/dev/null || { \
-		echo "no java - gogio needs a JDK, 17 or newer"; fail=1; }; \
+	java -version >/dev/null 2>&1 || { \
+		echo "cannot run java - install a JDK (CI uses 17)"; fail=1; }; \
 	command -v python3 >/dev/null || { echo "no python3 - needed to repack the APK"; fail=1; }; \
 	[ $$fail = 0 ] || exit 1
 
@@ -129,12 +130,6 @@ run:
 .PHONY: apk
 apk:
 	@$(MAKE) --no-print-directory build TARGET=apk
-
-# gogio needs JDK 17+.
-.PHONY: apk-check
-apk-check:
-	@java -version 2>&1 | head -1
-	@command -v gogio >/dev/null && echo "gogio present" || echo "gogio missing (make apk installs it)"
 
 .PHONY: regen
 regen:

@@ -1737,7 +1737,18 @@ func TestEveryRuntimeShipsAMakefile(t *testing.T) {
 	}
 }
 
-// An unused prerequisite can break a no-op regen target.
+func TestGoMobileRejectsMissingAndroidSDK(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "Makefile"), renderedMakefile(t, "go-mobile"))
+	cmd := exec.Command("make", "apk-check", "ANDROID_HOME=")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "ANDROID_HOME") {
+		t.Fatalf("make apk-check should fail and explain the missing Android SDK, got %v\n%s", err, out)
+	}
+}
+
+// The unused dependency exposes a regen target that skips go mod tidy.
 func TestToolRegenTidiesModule(t *testing.T) {
 	for _, name := range []string{"go-cli", "go-tui", "go-mobile"} {
 		t.Run(name, func(t *testing.T) {
