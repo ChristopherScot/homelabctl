@@ -1,4 +1,4 @@
-v1.22.11
+v1.22.13
 
 v1.22.11 a service can sleep when idle: scaleToZero renders its KEDA HTTP add-on objects, and node-service CI checks manifests against config.yaml
 v1.22.9 go-mobile CI gives headless rendering tests a GPU: the Test step sets EGL_PLATFORM=surfaceless
