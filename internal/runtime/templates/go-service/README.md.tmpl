@@ -135,7 +135,9 @@ After a push to `main` passes the build, CI creates the repository tag
 This Go module lives under `{{ .PathFilter }}/`. Go requires a
 [directory-prefixed tag](https://go.dev/ref/mod#vcs-version) such as
 `{{ .PathFilter }}/v0.2.0` to release it. The build workflow only
-creates the repository tag, so tag the module separately.
+creates the repository tag. A sibling service may already have used
+it for a different commit. Create the module tag on this service's
+release commit and choose that tag when publishing the npm client.
 {{ end }}
 After pushing the workflow, publish the TypeScript client once from the
 service directory. Sign in to npm with an account that can publish under
@@ -154,7 +156,8 @@ npm trust github {{ .NPMPackage }} \
   --file publish.yaml --repo {{ .Owner }}/{{ .RepoName }} --allow-publish
 ```
 
-After CI builds a new version, run `publish.yaml` on the tag in GitHub Actions.
+After CI builds a new version, check that the tag points to the
+intended commit and run `publish.yaml` manually on that tag in GitHub Actions.
 It listens for `v*` tag pushes, but CI uses `GITHUB_TOKEN`. GitHub
 [skips push workflows triggered by that token](https://docs.github.com/en/actions/concepts/security/github_token).
 Each run checks every `clients/ts` package in the repository and skips
