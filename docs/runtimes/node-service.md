@@ -73,7 +73,7 @@ exists and declares a version without running npm.
 
 ## The production bundle
 
-The [workflow](../../internal/runtime/templates/node-service/workflow.yaml)
+The [test job](../../internal/runtime/templates/node-service/steps.yaml)
 runs `npm ci` and `make test`, then builds `dist/server.js`. CI starts
 that bundle on port 8099 and requests `/healthz`. The full route tests
 import the source. To exercise other routes against the production

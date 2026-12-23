@@ -211,7 +211,7 @@ directory. `npm ci` installs the compiler that the `prepack` script needs.
 
 Keep `clients/ts/node_modules/` out of your commit.
 Configure [trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
-for that package. Use npm 11.10 or later for the command below. Keep the
+for that package. Use npm 11.15 or later for `--allow-publish`. Keep the
 scope lowercase and match the spelling of the GitHub owner and repository.
 For a monorepo, replace `Example/myservice` with the parent repository.
 
@@ -222,7 +222,7 @@ npm trust github @example/myservice-client \
 
 For later versions, run the repository's
 [`publish.yaml`](../../internal/runtime/templates/go-service/publish.yaml)
-workflow manually on `main` after the build passes. It listens for `v*`
+workflow manually on the version tag after the build passes. It listens for `v*`
 tag pushes too. The build uses `GITHUB_TOKEN` to push the tag, and
 [GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
 

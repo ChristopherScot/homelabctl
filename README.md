@@ -158,11 +158,10 @@ hello/
 ```
 
 If `init` prints a dependency warning, it has already written the files
-and can still exit successfully. Read the failing command. A generator
-failure needs a new generation run, while a lockfile failure may only
-need the dependency commands that the warning lists. For this Go service,
-`homelabctl regen` reruns generation, `go mod tidy` and the npm lockfile
-step.
+and can still exit successfully. The warning lists command arguments
+without shell quoting. After fixing the cause, run `homelabctl regen`
+in `hello/` to regenerate the clients, tidy the Go module and refresh
+the npm lockfile.
 
 ### Run it locally
 
@@ -209,9 +208,10 @@ It looks in `~/homelab` by default. If yours is elsewhere, set
 homelabctl register
 ```
 
-Review and merge the pull request it opens in the GitOps repository.
-If the registration already matches, the command reports that and
-skips the pull request.
+Review and merge the registration pull request in the GitOps repository.
+If the command returns no link, check for an open registration pull
+request. The entry may already match, or the command may have updated
+an existing branch.
 
 ```sh
 homelabctl status
@@ -337,8 +337,8 @@ renderer can flag lost top-level fields on the first container. Review
 the full diff even if the check passes.
 
 `overrides` replaces a whole generated file by filename. Its value is
-a YAML string. The renderer substitutes `{{ .ImageURL }}` for the image
-reference. You take responsibility for future updates to that file.
+a YAML string. The renderer replaces `{{ .ImageURL }}` with
+`<image.repository>:latest`. Maintain the rest of that file yourself.
 
 ## Adding secrets
 
@@ -513,6 +513,11 @@ This runs daily at 3 a.m. New York time. The renderer uses UTC when
 600-second active deadline. CronJobs have no Service or health probes.
 Remove any `ingress` or `scaleToZero` setting.
 
+When converting an existing service, run `homelabctl render` and check
+`deploy/<name>/` for obsolete files. Rendering leaves old manifests on
+disk. Review and remove the retired files, including `deployment.yaml`
+and `service.yaml`, before running `homelabctl check`.
+
 ## Adding a database
 
 Check whether an existing database will work and follow the cluster's
@@ -553,15 +558,23 @@ It doesn't automatically update the Dockerfile, Makefile or CI workflows
 that `init` wrote. Start with a clean working tree and run `init` from
 the project directory to adopt selected templates.
 
+In a monorepo, run this in `services/hello/` and omit `--parent-repo`.
+Combining that flag with `--overwrite` targets the matching checkout
+root or the supplied directory itself. Workflow paths then reach two
+levels above that directory and can leave the checkout.
+
 ```sh
 homelabctl init hello --overwrite Dockerfile,Makefile
 git status --short
 git diff
 ```
 
-`--overwrite` skips GitHub repository setup. It shows the diff for a
-changed file and asks before replacing it. `--yes` skips the prompt.
-An unknown path lists eligible files. These include `main.go` and
+`--overwrite` skips GitHub repository setup. For a readable file whose
+contents would change, it shows a diff and asks before replacing it.
+If selected, `kustomization.yaml` and `argocd.json` are rewritten without
+a diff or per-file prompt. `--yes` skips all confirmation prompts.
+
+An unknown path lists eligible files. Go projects include `main.go` and
 `scaffold_test.go`, so save any project-specific changes first.
 The template selection excludes `config.yaml`, `openapi.yml`, `server.go`,
 `go.mod` and `go.sum`.
@@ -609,23 +622,27 @@ check looks in the working directory. Use `--help` for all flags.
 | `--runtime` | Choose the project type. New projects default to `go-service`. |
 | `--owner` | Set the GitHub user or organization. Takes precedence over `HOMELAB_OWNER`. |
 | `--no-spec` | Start a Go or Node service without an OpenAPI contract. |
-| `--parent-repo tools` | Create or reuse the `tools` repository and put the project under `services/<name>/`. |
+| `--parent-repo tools` | For initial setup, put the project under `services/<name>/` in the `tools` repository. |
 | `--private` | Make a new GitHub repository private. |
 | `--dry-run` | Preview setup without creating a repository or writing files. |
 | `--local-only` | Skip GitHub setup. Dependency commands can still use the network. |
 | `--remote-only` | Set up the repository and checkout without scaffolding files. |
-| `--overwrite` | Refresh a comma-separated list of [project files](#refreshing-project-files). |
+| `--overwrite` | Refresh a comma-separated list of [project files](#refreshing-project-files) from the project directory. Omit `--parent-repo`. |
 | `--yes` | Skip confirmation prompts. Like `--dry-run`, use the `gh` login when no owner is set. |
 
 ## When something goes wrong
 
 ### A config change didn't deploy
 
-Run `homelabctl diff`. It ignores blank lines, whole-line comments,
-trailing spaces and the values of `image`, `digest` and `newTag`.
-To see those edits, run `homelabctl render` and inspect `git diff -- deploy/`.
-Check `git status --short` for new files. Push the generated files with
-the config.
+Run `homelabctl diff`. It ignores blank lines, whole-line comments
+and trailing spaces. It also masks the key and value on `image`,
+`digest` and `newTag` lines.
+
+Check `git status --short` and `git diff -- deploy/` first. Save any
+edits you want to keep before `homelabctl render` overwrites files.
+Run it, then check both Git commands again to see all changes,
+including new files and updated comments. Push the generated files
+with the config.
 
 Before writing, `render` tries to compare the config with the live
 Deployment. It can block a possible rename, missing environment variables
@@ -635,9 +652,10 @@ If the cluster is unreachable, rendering continues without the live check.
 
 ### Argo CD skipped a manifest
 
-Run `homelabctl check`. It checks the resource list against files on
-disk and looks for invalid YAML, `CHANGEME` and abbreviated image hashes
-in generated manifests. If `kubectl` can list External Secrets resources,
+Run `homelabctl check`. It checks for a top-level `images:` line in
+`kustomization.yaml` and compares its resource list with the files on
+disk. It also looks for invalid YAML, `CHANGEME` and abbreviated image
+hashes in generated manifests. If `kubectl` can list External Secrets resources,
 it also checks for the API version the renderer uses.
 
 Add missing resources through `manifests` in `config.yaml` and render

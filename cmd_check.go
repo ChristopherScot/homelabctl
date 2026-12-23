@@ -223,6 +223,11 @@ func checkResources(dir, kustomization string, add func(string, ...any)) {
 	}
 }
 
+// imagesBlock matches the kustomization's top-level images: key. Only
+// the start of a line counts, so a comment that mentions "images:" does
+// not stand in for the block.
+var imagesBlock = regexp.MustCompile(`(?m)^images:`)
+
 func runCheck(dir string) error {
 
 	var problems []string
@@ -249,8 +254,8 @@ func runCheck(dir string) error {
 		// The failure that cost the most: without it, image-updater skips
 		// the app entirely and says so only in its own log.
 		add("%s is missing - argocd-image-updater will silently skip this app and it will stay on a stale image", kPath)
-	case !strings.Contains(string(kb), "images:"):
-		add("%s has no `images:` block for image-updater to write into", kPath)
+	case !imagesBlock.Match(kb):
+		add("%s has no `images:` block", kPath)
 	}
 
 	// The spec lives beside the service, not in deploy/.

@@ -72,7 +72,7 @@ make regen
 `make build` compiles a desktop binary. `make regen` runs `go mod tidy`.
 You own the source files. There are no service manifests to render.
 
-The [workflow](../../internal/runtime/templates/go-mobile/workflow.yaml)
+The [test job](../../internal/runtime/templates/go-mobile/steps.yaml)
 installs the desktop build dependencies on Linux and sets
 `EGL_PLATFORM=surfaceless` for `make test`. That lets you add headless
 rendering tests in CI. The job runs on Ubuntu and doesn't test an

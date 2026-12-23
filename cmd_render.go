@@ -36,9 +36,9 @@ func renderCmd() *cobra.Command {
 		Long: "Render every manifest from config.yaml. Run it after changing the\n" +
 			"config; the manifests are derived from it and nothing else.\n\n" +
 			"It takes no image reference. argocd-image-updater owns the running\n" +
-			"version: it resolves :latest to a digest and writes that into\n" +
-			"kustomization.yaml, so a rendered manifest always names :latest.\n" +
-			"Rendering is therefore deterministic and CI can diff its output.",
+			"version: it resolves :latest to a digest and records it on the live\n" +
+			"Argo Application, not in git. A rendered manifest always names\n" +
+			":latest, so rendering is deterministic and CI can diff its output.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var err error
