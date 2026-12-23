@@ -34,7 +34,8 @@ manifests:
 
 const sleepyPage = "<!doctype html>\n<title>web</title>\n<p>waking up</p>\n"
 
-const policyAdmitting = `apiVersion: networking.k8s.io/v1
+// Only the cluster knows which pods match this selector.
+const sleepyPolicy = `apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: web
@@ -47,10 +48,10 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: keda
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: interceptor
       ports:
         - protocol: TCP
           port: 3000
@@ -58,13 +59,13 @@ spec:
 
 // sleepyService writes the service directory and moves into it, with no
 // kubeconfig, so render's preflight cannot reach a real cluster.
-func sleepyService(t *testing.T, policy string) string {
+func sleepyService(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"config.yaml":        sleepyConfig,
 		"waking-page.html":   sleepyPage,
-		"networkpolicy.yaml": policy,
+		"networkpolicy.yaml": sleepyPolicy,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -112,11 +113,19 @@ func get(v any, path ...string) any {
 // rendering again keeps it asleep-capable instead of reverting it to an
 // always-on Deployment routed straight from nginx.
 func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
-	dir := sleepyService(t, policyAdmitting)
+	dir := sleepyService(t)
 	if err := runRender(renderOpts{cfgPath: "config.yaml"}); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 	deploy := filepath.Join(dir, "deploy", "web")
+
+	policy, err := os.ReadFile(filepath.Join(deploy, "manifests", "networkpolicy.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(policy) != sleepyPolicy {
+		t.Errorf("render changed the service's NetworkPolicy:\n%s", policy)
+	}
 
 	for _, d := range renderedDocs(t, filepath.Join(deploy, "deployment.yaml")) {
 		if r := get(d, "spec", "replicas"); r != nil {
@@ -165,28 +174,11 @@ func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
 	}
 }
 
-// The same command refuses to write manifests whose own NetworkPolicy
-// would refuse every woken request.
-func TestRenderRefusesAPolicyThatShutsOutTheInterceptor(t *testing.T) {
-	nginxOnly := strings.Replace(policyAdmitting, `        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: keda
-`, "", 1)
-	dir := sleepyService(t, nginxOnly)
-	err := runRender(renderOpts{cfgPath: "config.yaml"})
-	if err == nil || !strings.Contains(err.Error(), "keda") {
-		t.Fatalf("render = %v, want a refusal naming the keda namespace", err)
-	}
-	if _, statErr := os.Stat(filepath.Join(dir, "deploy", "web", "ingress.yaml")); statErr == nil {
-		t.Error("render wrote manifests anyway")
-	}
-}
-
 // A ConfigMap's data holds UTF-8 text. A page in another encoding would
 // be written as !!binary and no longer served as the file it is, so
 // render refuses it and says why.
 func TestRenderRefusesAWakingPageThatIsNotUTF8(t *testing.T) {
-	dir := sleepyService(t, policyAdmitting)
+	dir := sleepyService(t)
 	latin1 := []byte("<p>Pok\xe9dex wakes up</p>\n")
 	if err := os.WriteFile(filepath.Join(dir, "waking-page.html"), latin1, 0o644); err != nil {
 		t.Fatal(err)

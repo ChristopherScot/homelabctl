@@ -458,7 +458,8 @@ Everything you can set:
 | `team` | required | who owns it |
 | `runtime` | required | which kind of service this is |
 | `port` | `3000` | the port your program listens on |
-| `replicas` | `1` | how many copies to run |
+| `replicas` | `1` | how many copies to run, or the maximum with `scaleToZero` |
+| `scaleToZero` | off | set to `{}` to sleep when idle and wake on an Ingress request |
 | `namespace` | the name | which Kubernetes namespace it lives in |
 | `env` | — | environment variables, literal or read from a secret |
 | `secrets` | — | secrets from Vault; see below |
@@ -468,6 +469,16 @@ Everything you can set:
 | `kind` | `service` | set to `cronjob` to run on a schedule |
 | `manifests` | — | extra Kubernetes files you wrote yourself |
 | `minVersion` | none | turn away clients older than this; see below |
+
+### Sleeping when idle
+
+With `scaleToZero: {}`, the Ingress sends requests through the KEDA HTTP
+interceptor. Direct calls to the application's Service cannot wake it.
+
+If you restrict ingress with a NetworkPolicy, allow the interceptor pods
+in the `keda` namespace to reach the application's port. `homelabctl render`
+copies your policy unchanged. After deploying, let the service sleep and
+request its hostname to check that it wakes up and serves the request.
 
 ### Turning away an old client
 

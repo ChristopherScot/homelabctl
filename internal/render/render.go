@@ -299,7 +299,7 @@ func All(c *config.Config, src Source) ([]Output, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := scaleToZeroHolds(c, out, src.Manifests); err != nil {
+	if err := scaleToZeroHolds(c, out); err != nil {
 		return nil, err
 	}
 
