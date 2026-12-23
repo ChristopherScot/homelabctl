@@ -43,6 +43,20 @@ jobs:
           curl -fsSL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_linux_amd64.tar.gz | tar -xz
           ./homelabctl check deploy
 
+      # The manifests are derived from config.yaml, so a config change
+      # that nobody re-rendered leaves them describing the old service -
+      # and `check deploy` would not notice, because it validates what
+      # is there rather than comparing it to what the config says.
+      #
+      # render takes no image ref and preflight degrades to a notice
+      # without a cluster, so this is deterministic here: the same
+      # config always produces the same files.
+      - name: Check manifests match config.yaml
+        run: |
+          ./homelabctl render
+          git diff --exit-code -- deploy/ \
+            || { echo "::error::manifests are stale - run 'homelabctl render' and commit"; exit 1; }
+
       # ghcr.io specifically: github.actor + GITHUB_TOKEN authenticate
       # to GitHub's registry and nothing else. Pointing image.repository
       # at ECR or Docker Hub means replacing this step with that

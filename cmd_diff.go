@@ -64,7 +64,7 @@ func runDiff(cfgPath string) error {
 		return fmt.Errorf("%s does not exist; run `homelabctl render` first", dir)
 	}
 
-	src, err := withManifests(gitSource(cfgPath), c, cfgPath)
+	src, err := withServiceFiles(gitSource(cfgPath), c, cfgPath)
 	if err != nil {
 		return err
 	}

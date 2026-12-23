@@ -1,5 +1,6 @@
-v1.22.9
+v1.22.11
 
+v1.22.11 a service can sleep when idle: scaleToZero renders its KEDA HTTP add-on objects, and node-service CI checks manifests against config.yaml
 v1.22.9 go-mobile CI gives headless rendering tests a GPU: the Test step sets EGL_PLATFORM=surfaceless
 v1.22.8 a monorepo workflow runs on its own pull request, with the same paths as a push to main
 v1.22.7 make regen tidies Go tools and creates a missing OpenAPI spec for Go and Node services when spec is enabled

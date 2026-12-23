@@ -979,7 +979,7 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 		// Deferred to here so a failure lands after the scaffolding
 		// checks rather than before them.
 		cfgPath := filepath.Join(dir, "config.yaml")
-		src, err := withManifests(gitSource(cfgPath), c, cfgPath)
+		src, err := withServiceFiles(gitSource(cfgPath), c, cfgPath)
 		if err != nil {
 			return err
 		}

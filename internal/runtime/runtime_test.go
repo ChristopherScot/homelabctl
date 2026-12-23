@@ -1243,16 +1243,24 @@ func TestEveryDeclaredTemplateResolves(t *testing.T) {
 // CI renders and diffs, the same guard it already runs for generated
 // code. render takes no image ref and preflight degrades to a notice
 // without a cluster, so the output is deterministic there.
+//
+// Every runtime that renders deploy manifests, not just the first one
+// that learned to check them.
 func TestWorkflowsCheckManifestsAgainstConfig(t *testing.T) {
-	r, err := Get("go-service")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
-		name string
-		spec bool
-	}{{"spec-first", true}, {"specless", false}} {
+		name    string
+		runtime string
+		spec    bool
+	}{
+		{"go-service spec-first", "go-service", true},
+		{"go-service specless", "go-service", false},
+		{"node-service", "node-service", false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
+			r, err := Get(tc.runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
 			p := testParams()
 			p.Spec = tc.spec
 			wf := r.Artifacts(p).Workflow
