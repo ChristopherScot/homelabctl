@@ -26,9 +26,10 @@ import (
 // the empty case printed "up to date" about a directory holding one
 // JSON file, which reads as a statement about the deployment.
 //
-// Comparing against deploy/ here makes it a real check again: the same
-// question `render` + `git diff --exit-code` asks in CI, answerable
-// before committing.
+// Comparing against deploy/ here makes it a real check again: close to
+// the question `render` + `git diff --exit-code` asks in CI, answerable
+// before committing. Close, not the same: normalise ignores comments,
+// blank lines and image lines, and CI's git diff does not.
 func diffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",
@@ -37,6 +38,8 @@ func diffCmd() *cobra.Command {
 			"in deploy/, so a change can be reviewed before it is pushed.\n\n" +
 			"Argo reads those manifests from this repo, so they are what reaches\n" +
 			"the cluster.\n\n" +
+			"Comments, blank lines and image lines are ignored, so a change to\n" +
+			"only those reports no difference; `render` and `git diff` show it.\n\n" +
 			"Exits 1 when they differ, so CI can require them to agree.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -117,12 +120,12 @@ func runDiff(cfgPath string) error {
 
 // maskImage blanks the image reference on both sides of the comparison.
 //
-// Render always names :latest, and the version that runs is the digest
-// argocd-image-updater records on the live Argo Application, not anything
-// in deploy/ - so an image line says nothing about what is deployed, and
-// it is not what a config review is about.
+// Render always names :latest, and argocd-image-updater records the
+// running digest on the live Argo Application, not in deploy/. So all
+// the mask can hide is a hand edit to an image line, or a repository
+// rename not yet rendered - and CI's `render` + `git diff` reports both.
 //
-// The key is masked along with the value, so an image pinned by `digest:`
+// The key is masked along with the value, so a hand-written `digest:`
 // reads the same as render's `newTag:`.
 var imageLine = regexp.MustCompile(`(?m)^(\s*)(?:-\s+)?(?:image|digest|newTag):.*$`)
 
