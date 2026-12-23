@@ -54,6 +54,7 @@ homelabctl check deploy   # validate the manifests
 homelabctl status         # check Argo CD sync and health with cluster access
 ```
 
-When the build passes on `main`, CI pushes the image to GHCR.
+CI validates the manifests and checks for changes to tracked files after
+rendering. When the build passes on `main`, CI pushes the image to GHCR.
 For services registered with Argo CD, Image Updater tracks the image
 digest and Argo CD syncs the deployment.

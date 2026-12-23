@@ -60,7 +60,9 @@ type Config struct {
 	TimeZone string `yaml:"timeZone,omitempty"`
 
 	Namespace string `yaml:"namespace,omitempty"`
-	Replicas  int    `yaml:"replicas,omitempty"`
+	// Replicas is how many pods run - or, with ScaleToZero, the most it
+	// wakes up to, since it runs none while idle.
+	Replicas int `yaml:"replicas,omitempty"`
 
 	Image     Image               `yaml:"image,omitempty"`
 	Port      int                 `yaml:"port,omitempty"`
@@ -69,6 +71,11 @@ type Config struct {
 	Ingress   *Ingress            `yaml:"ingress,omitempty"`
 	Probes    *Probes             `yaml:"probes,omitempty"`
 	Resources *Resources          `yaml:"resources,omitempty"`
+
+	// ScaleToZero lets the service sleep when idle and wake on its next
+	// request, through the cluster's KEDA HTTP add-on. Absent means
+	// always on, at `replicas`.
+	ScaleToZero *ScaleToZero `yaml:"scaleToZero,omitempty"`
 
 	// Hardened applies a non-root, read-only-rootfs securityContext.
 	//
@@ -651,6 +658,32 @@ type Resources struct {
 	MemoryLimit   string `yaml:"memoryLimit,omitempty"`
 }
 
+// ScaleToZero is how a service sleeps. Requests reach it through the KEDA
+// HTTP interceptor rather than straight from nginx, so the interceptor can
+// hold or answer the first one while the pod starts.
+//
+// `replicas` keeps its meaning as "how many pods serve traffic", which
+// for a sleeping service is the most it wakes up to. A second ceiling
+// here could disagree with it.
+type ScaleToZero struct {
+	// IdleSeconds is how long the service runs without a request before
+	// it scales back to zero.
+	IdleSeconds int `yaml:"idleSeconds,omitempty"`
+
+	// WakingPage is an HTML file in the service directory, served while
+	// the pod starts, with a Refresh header so the browser retries on its
+	// own. Without one, the interceptor holds the request until the pod
+	// is ready.
+	//
+	// A file rather than a template default: the page is the service's
+	// own content, written in its own voice.
+	WakingPage string `yaml:"wakingPage,omitempty"`
+}
+
+// DefaultIdleSeconds is fifteen minutes: long enough that someone who
+// pauses on a page does not find the service asleep on their next click.
+const DefaultIdleSeconds = 900
+
 // Workload kinds. A service is long-running and gets a Service, probes and
 // a rollout strategy; a cronjob runs to completion on a schedule and gets
 // none of those.
@@ -823,6 +856,11 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Resources.MemoryLimit == "" {
 		c.Resources.MemoryLimit = limit
+	}
+	// Here rather than in Defaults(): the block's presence is what turns
+	// the feature on, so seeding it would put every service to sleep.
+	if c.ScaleToZero != nil && c.ScaleToZero.IdleSeconds == 0 {
+		c.ScaleToZero.IdleSeconds = DefaultIdleSeconds
 	}
 }
 
@@ -1019,6 +1057,28 @@ func (c Config) Validate() error {
 					add("ingress.authelia cannot cover %s, which is public: the auth host resolves on the LAN only, so off-LAN requests would dead-end", h.Name)
 				}
 			}
+		}
+	}
+	if s := c.ScaleToZero; s != nil {
+		switch {
+		case c.IsCronJob():
+			add("scaleToZero is for a long-running service; a cronjob already runs only when scheduled")
+		case c.Ingress == nil:
+			add("scaleToZero needs an ingress: a sleeping service is woken by a request arriving through the KEDA interceptor, and only the Ingress sends it there")
+		case c.Ingress.Path != "" && c.Ingress.Path != "/":
+			// Refused rather than mapped. nginx strips the prefix before
+			// the request reaches the interceptor, which routes by host
+			// and path, so this service's requests would arrive looking
+			// like requests for whatever serves / on the same host.
+			add("scaleToZero cannot be combined with ingress.path %q: the KEDA interceptor sees the path after nginx strips the prefix, so it could not tell this service's requests from another's on the same host", c.Ingress.Path)
+		}
+		if s.IdleSeconds < 0 {
+			add("scaleToZero.idleSeconds cannot be negative; got %d", s.IdleSeconds)
+		}
+		// A name, like manifests: render reads it from beside config.yaml.
+		// "." and ".." are their own base names, and name directories.
+		if p := s.WakingPage; p != "" && (p != filepath.Base(p) || p == "." || p == "..") {
+			add("scaleToZero.wakingPage %q must be a file in the service directory, not a path", p)
 		}
 	}
 	if len(errs) > 0 {

@@ -58,7 +58,7 @@ func registerCmd() *cobra.Command {
 }
 
 func runRegister(w io.Writer, c *config.Config, cfgPath string) error {
-	src, err := withManifests(gitSource(cfgPath), c, cfgPath)
+	src, err := withServiceFiles(gitSource(cfgPath), c, cfgPath)
 	if err != nil {
 		return err
 	}

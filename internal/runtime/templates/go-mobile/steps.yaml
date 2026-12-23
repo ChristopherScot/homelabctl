@@ -15,9 +15,7 @@
 
       # Keep the checks in the Makefile so developers can run them locally.
       - name: Test
-        # The runner has no display, so EGL needs Mesa's surfaceless
-        # platform before a test rendering through gioui.org/gpu/headless
-        # can get a GPU. Without it such tests cannot draw anything.
+        # Gio's headless tests need an EGL context without a display.
         env:
           EGL_PLATFORM: surfaceless
         run: make test
