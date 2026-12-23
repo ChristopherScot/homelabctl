@@ -1,9 +1,8 @@
 # node-service
 
 Write routes in TypeScript with [Fastify](https://fastify.dev/).
-Install Node.js 24 or later and npm. The generated `package.json`
-requires that version and `.npmrc` enables `engine-strict`, so
-an older runtime can fail during `npm install`. CI uses Node.js 24.
+Use Node.js 24 or later and npm. CI runs 24. The generated `.npmrc`
+enables `engine-strict`, so `npm install` can fail on older versions.
 
 ```sh
 homelabctl init myservice --runtime node-service
@@ -12,10 +11,10 @@ npm install
 npm start
 ```
 
-Try `curl http://localhost:3000/healthz` in another terminal.
-The starter also serves the service name at `/` and Prometheus metrics
-at `/metrics`. It logs the service name, team and build version as JSON.
-On `SIGTERM` or `SIGINT` it closes the Fastify server.
+In another terminal, run `curl http://localhost:3000/healthz`.
+The starter serves its name at `/` and Prometheus metrics at `/metrics`.
+JSON logs include the service name, team and build version. Fastify
+shuts down on `SIGTERM` or `SIGINT`.
 
 ## Development commands
 
@@ -30,15 +29,14 @@ On `SIGTERM` or `SIGINT` it closes the Fastify server.
 | `make build` | Dependency setup and a Vite production build |
 | `make run-dist` | A build, then a copy of `dist/server.js` running in a temporary directory |
 
-Node can start the service with a type error. Use `npm run typecheck`
-to catch those errors. Keep the `.ts` extension on local imports.
-The generated `tsconfig.json` also checks that the syntax can run
-with type stripping.
+Node strips types and can run code with type errors. Keep the `.ts`
+extension on local imports. Run `npm run typecheck` to catch errors
+and syntax that type stripping can't handle.
 
 ## Adding a route
 
-Put the route beside the existing `app.get` calls in `server.ts`.
-Give Fastify the shape of the path parameters to type `request.params`.
+In `server.ts`, add a route beside the other `app.get` calls. The
+`Params` type gives `request.params.id` its string type.
 
 ```ts
 app.get<{ Params: { id: string } }>('/things/:id', async (request, reply) => {
@@ -47,9 +45,9 @@ app.get<{ Params: { id: string } }>('/things/:id', async (request, reply) => {
 })
 ```
 
-Add a test in `server.test.ts`. The file already imports `app`, `test`
-and `assert`. It closes the app after the suite. `app.inject` exercises
-the route without opening a port.
+In `server.test.ts`, use `app.inject` to test the route without opening
+a port. The file imports `app`, `test` and `assert` and closes the app
+after the suite.
 
 ```ts
 test('returns a thing', async () => {
@@ -59,42 +57,37 @@ test('returns a thing', async () => {
 })
 ```
 
-Run `make test`. With a spec enabled, document the route in `openapi.yml`
-too. The starter describes the initial Fastify routes. You maintain the
-contract by hand. This runtime doesn't generate clients or check that
-the routes match the contract.
+Run `make test`. If you use a spec, keep `openapi.yml` in sync by hand.
+This runtime doesn't generate clients or check routes against the spec.
 
-Use `--no-spec` to start without the file. To add it later, set
-`spec: true` in `config.yaml` and run `make regen`. It creates a
-missing starter spec and refreshes `package-lock.json`, keeping
-`server.ts` and an existing spec intact. With `spec: false` it skips
-both steps. `homelabctl regen --check` checks that an enabled spec
-exists and declares a version without running npm.
+Use `--no-spec` to skip the spec. To add one later, set `spec: true`
+in `config.yaml` and run `make regen`. It creates a missing spec and
+refreshes `package-lock.json`, leaving `server.ts` and any existing spec
+intact. With `spec: false` it skips both steps. `homelabctl regen --check`
+checks for a versioned spec without running npm.
 
 ## The production bundle
 
 The [test job](../../internal/runtime/templates/node-service/steps.yaml)
-runs `npm ci` and `make test`, then builds `dist/server.js`. CI starts
-that bundle on port 8099 and requests `/healthz`. The full route tests
-import the source. To exercise other routes against the production
-bundle locally, use `make run-dist`.
+runs `npm ci` and `make test` against the source. It then builds
+`dist/server.js`, starts it on port 8099 and requests `/healthz`.
+Use `make run-dist` to try other routes against the bundle locally.
 
 The [Dockerfile](../../internal/runtime/templates/node-service/Dockerfile)
-builds from the repository root. The final image contains the bundle
-without the checkout or `node_modules`. If a file loads in development
-but fails in the image, check what Vite included in `dist/server.js`.
+builds from the repository root. The image ships the bundle without
+`node_modules`. For an import that fails only in the image, check
+what Vite included in `dist/server.js`.
 
-Install dependencies with `npm install <package>` and commit both
-`package.json` and `package-lock.json`. The Docker build and CI use
-`npm ci`, which expects them to agree.
+After `npm install <package>`, commit both `package.json` and
+`package-lock.json`. Docker and CI use `npm ci`, which requires them to agree.
 
 ## Calling a Go service in the same repo
 
 A [Go service](go-service.md) with a spec generates a TypeScript client.
-For sibling directories `services/web` and `services/hello` under GitHub
-owner `Example`, add this entry to the existing `dependencies` in
-`services/web/package.json`. Use the package name in the client's
-`package.json`.
+To call `services/hello` from `services/web`, add the client to
+`dependencies` in `services/web/package.json`. Copy its package name
+from `services/hello/clients/ts/package.json`. For GitHub owner `Example`
+the entry looks like this.
 
 ```json
 {
@@ -102,32 +95,29 @@ owner `Example`, add this entry to the existing `dependencies` in
 }
 ```
 
-From `services/web`, run `make deps`. Commit both services' lockfiles
-and the generated client sources. The default npm setup links the local
-package into the consumer's `node_modules`. You can change the API and
-its caller in the same commit without publishing a package.
+Run `make deps` in `services/web`. npm links the local package into
+`node_modules` so you can change the API and its caller in one commit.
+Commit both lockfiles and the generated client sources.
 
-`scripts/build-clients.sh` looks for `file:` entries in `dependencies`
-and `devDependencies`. Each directory needs a `package.json`. For each
-package with a build script, it runs `npm ci` and `npm run build` there.
-The client needs its own lockfile for this step. Both `make deps` and
-the Docker build run the script. They skip packages without a build
-script. The generated client bundles its fetch code. Declare any runtime
-dependencies in the package that imports them. For generated clients,
-add them to [homelabctl's package template](../../internal/runtime/templates/go-service/clients_ts_package.json.tmpl).
-`homelabctl regen` replaces the client's `package.json`.
+Both `make deps` and Docker run `scripts/build-clients.sh`. It finds
+`file:` entries in `dependencies` and `devDependencies`. Each directory
+needs a `package.json`. For packages with a build script, it runs
+`npm ci` and `npm run build` in that directory using the package's own
+lockfile.
 
-After running `homelabctl regen` in the Go service, run `make client`
-in `services/web`. The service imports the compiled files in `dist/`,
-which regen doesn't rebuild. Both `npm run dev` and `npm run dev:fast`
-pick up changes to the rebuilt client.
+The generated client bundles its fetch code. Declare runtime dependencies
+in the package that imports them. For generated clients, edit
+[homelabctl's package template](../../internal/runtime/templates/go-service/clients_ts_package.json.tmpl)
+because `homelabctl regen` replaces the client's `package.json`.
 
-If a watcher keeps serving the old client, remove
-`resolve.preserveSymlinks: true` from older Vite configs and
-`--preserve-symlinks` from Node scripts. Those settings point the
-watchers at the link in `node_modules` instead of the client directory.
-Check any separate browser build too. Regen leaves Vite configs and
-Node scripts alone.
+After `homelabctl regen` in the Go service, run `make client` in
+`services/web`. Both `npm run dev` and `npm run dev:fast` watch the
+compiled files in `dist/`. Regeneration alone leaves those files stale.
+
+If a watcher still serves old code, remove `resolve.preserveSymlinks: true`
+from older Vite configs and `--preserve-symlinks` from Node scripts.
+Those settings point watchers at the link in `node_modules`. Check
+separate browser builds too. Regen leaves these settings alone.
 
 Add `services/hello/**` to both the `push` and `pull_request` path filters
 in `.github/workflows/web.yaml`. Otherwise an API-only change can skip

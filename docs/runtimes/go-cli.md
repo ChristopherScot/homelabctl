@@ -1,9 +1,7 @@
 # go-cli
 
-Use `go-cli` for a command you can run from a shell or a script.
-The generated project uses [Cobra](https://github.com/spf13/cobra),
-as does `homelabctl` itself. For a full-screen interface, see
-[go-tui](go-tui.md).
+Build shell commands with [Cobra](https://github.com/spf13/cobra).
+For a full-screen terminal app, see [go-tui](go-tui.md).
 
 ```sh
 homelabctl init mytool --runtime go-cli
@@ -14,14 +12,14 @@ make build
 ./mytool version
 ```
 
-`make test` checks for direct use of `api.NewClient`, runs `go vet`
-and tests with the race detector. `make build` writes `./mytool`. To pass arguments
-through Make, use `make run ARGS='--help'`.
+`make test` flags direct calls to `api.NewClient`, runs `go vet` and
+tests with the race detector. To pass arguments through Make, use
+`make run ARGS='--help'`.
 
 ## Adding a command
 
-Define commands in `main.go`. Add `"strings"` to the imports for this
-example. The file already imports `fmt` and `cobra`.
+Add `"strings"` to the imports in `main.go` and define `greetCmd`
+alongside the other commands. The file already imports `fmt` and `cobra`.
 
 ```go
 func greetCmd() *cobra.Command {
@@ -56,10 +54,9 @@ go run . greet world --loud   # HELLO, WORLD
 go test ./...
 ```
 
-Keep the starter tests in `scaffold_test.go` and put command tests in
-a separate file. `make regen` runs `go mod tidy` to refresh `go.mod`
-and `go.sum`. The tool has no service config or Kubernetes manifests.
-To adopt a newer template, review the diff from
+Keep command tests separate from `scaffold_test.go`. This project has
+no service config or manifests. `make regen` runs `go mod tidy`.
+To refresh the starter files, review the diff from
 [`init --overwrite`](../../README.md#refreshing-project-files).
 
 ## Releasing
@@ -74,25 +71,24 @@ v0.2.0 add the greet command
 v0.1.0 Initial release
 ```
 
-Commit the file with the code you want to ship. The generated workflow
-tests and builds on pull requests and pushes to `main`. In a monorepo,
-both triggers filter on the project directory and its workflow. Include
-any sibling modules the tool builds against in both path lists.
+Commit `VERSION` with the code. CI tests and builds pull requests and
+pushes to `main`. In a monorepo, add sibling module paths to both
+workflow filters. By default they cover the project and its workflow.
 
-On a successful push or manual run on `main`, CI checks GitHub Releases
-for `v0.2.0`, or `mytool/v0.2.0` in a monorepo. If the release exists,
-CI skips publication. If it's missing, CI builds archives for macOS
-and Linux on amd64 and arm64, then publishes them with `checksums.txt`.
-You can rerun a failed release without editing `VERSION` again.
+On `main`, CI checks for a GitHub release tagged `v0.2.0`
+(`mytool/v0.2.0` in a monorepo). It publishes only if the release is
+missing. To retry a failed release, run the workflow manually on
+`main` without changing `VERSION`.
 
-Keep the archive name `mytool_<os>_<arch>.tar.gz` and put `mytool` at
-its root. The downloader in `update.go` looks for both names. Update
-the workflow and downloader together if you change them.
+Each release includes `checksums.txt` and archives for macOS and Linux
+on amd64 and arm64. The downloader in `update.go` expects `mytool` at
+the root of `mytool_<os>_<arch>.tar.gz`. Change the workflow and
+downloader together if you rename either.
 
 ## Installing a release
 
-This example installs a tool from a public standalone repository on an
-Apple Silicon Mac. Replace `owner` and choose your platform's archive.
+For a public standalone repo on an Apple Silicon Mac, replace `owner`
+below. On another platform, choose the matching archive.
 
 ```sh
 mkdir -p "$HOME/bin"
@@ -114,19 +110,18 @@ directory and exits with instructions for writing the script.
 
 ## Automatic updates
 
-Before running a command, a release build looks for a newer stable
-release on GitHub. It searches the first 100 releases. A monorepo tool
-prefers its tag prefix and can fall back to an older naming scheme by
-matching the archive. The updater uses unauthenticated requests, so it
-needs public access to the release.
+Release builds look for a newer stable version among the first 100
+GitHub releases. The updater needs public access because it sends no
+credentials. In a monorepo it prefers the tool's tag prefix and can
+find older releases by archive name.
 
-After installing an update, the process restarts with the same arguments,
-working directory and terminal streams. A one-use environment marker
-prevents another check on restart. The new binary runs your command.
+After an update, the new binary runs your command with the same
+arguments, working directory and terminal streams. A one-use environment
+variable prevents a second check.
 
 The check times out after 5 seconds and the download after 2 minutes.
-A failed check or install prints a warning to stderr and the current
-binary continues. A failed restart stops the command.
+If the check or install fails, the current binary warns on stderr and
+continues. A failed restart stops the command.
 
 ```sh
 mytool update --check    # report a newer version without installing
