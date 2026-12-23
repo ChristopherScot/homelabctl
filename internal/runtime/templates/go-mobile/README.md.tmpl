@@ -14,9 +14,10 @@ make apk-check        # run the toolchain check
 make apk              # build and sign {{ .Name }}.apk
 ```
 
-For Android, set `ANDROID_HOME` to the SDK directory and install a
-platform, build tools and the NDK. Use JDK 17 to match CI and Python 3
-to repack and check the APK. `make apk` installs `gogio` if missing.
+Set `ANDROID_HOME` to the SDK directory and install the Android platform,
+build tools and NDK. Use JDK 17 to match CI. `make apk` runs `apk-check`
+to check the SDK and build tools paths, Java and Python 3. It installs
+`gogio` if missing.
 
 Keep `{{ .AppID }}` to update the same app. A new ID installs a separate
 copy. Local builds create `~/.android/debug.keystore` on first use.
