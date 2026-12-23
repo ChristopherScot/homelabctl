@@ -48,8 +48,8 @@ func preflight(c *config.Config) ([]Finding, error) {
 	return out, nil
 }
 
-// The check accounts for implicit PORT. minVersion alone can still trigger a
-// warning about MIN_VERSION.
+// The check accounts for implicit PORT. A live MIN_VERSION can block
+// rendering if the config supplies it only through minVersion.
 func checkEnvDrift(c *config.Config, live *liveState) []Finding {
 	declared := map[string]bool{"PORT": true}
 	for k := range c.Env {

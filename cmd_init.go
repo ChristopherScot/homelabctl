@@ -203,7 +203,7 @@ func run(dir string, groups ...[][]string) error {
 	return nil
 }
 
-// Use the configured port on reruns. The flag alone could produce EXPOSE 0.
+// Use the configured port so a Dockerfile refresh preserves the service's EXPOSE value.
 func artifactParams(c *config.Config, owner, parentRepo string) runtime.Params {
 	p := runtime.Params{
 		Name:        c.Name,
