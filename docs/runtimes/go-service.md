@@ -1,71 +1,30 @@
 # go-service
 
-A web service written in Go. This is the default, and the right choice if
-you are unsure.
+The default runtime generates an HTTP server interface and clients for
+Go and TypeScript from `openapi.yml`. For a small webhook, you can
+[write the routes by hand](#starting-without-a-spec).
 
 ```sh
 homelabctl init myservice --runtime go-service
-```
-
-## What you get
-
-A working HTTP service that deploys to the cluster, plus a ready-made
-client library that other services can import instead of hand-writing HTTP
-calls.
-
-```
-myservice/
-  openapi.yml     your API, described once
-  main.go         starts and stops the program
-  server.go       your handlers — this is where you work
-  api/            generated from openapi.yml; do not edit
-  clients/ts/     a TypeScript client, generated
-  config.yaml     how this service is deployed
-  deploy/         Kubernetes manifests, generated
-  Dockerfile      how the container is built
-```
-
-Out of the box it already has:
-
-- **A health check** at `/healthz`, which Kubernetes uses to tell whether
-  your service is alive.
-- **Metrics** at `/metrics`, scraped automatically and visible in Grafana.
-- **Structured logs** with the service name, team and version on every
-  line, so they are searchable in Loki.
-- **Graceful shutdown** — in-flight requests finish before the pod stops.
-- **A container build and deploy pipeline**, already wired up.
-
-You do not have to set any of that up.
-
-## Working on it
-
-```sh
 cd myservice
-go test ./...
-go run .            # listening on port 3000
+make test
+go run .
 ```
 
-In another terminal:
+Run `curl http://localhost:3000/healthz` in a second terminal. Set `PORT`
+to change the port. For restarts on save, install
+[wgo](https://github.com/bokwoon95/wgo) and run `wgo run .`.
 
-```sh
-curl localhost:3000/healthz
-```
+The starter serves Prometheus metrics at `/metrics`. JSON logs include
+the service name, team and build version. On `SIGTERM` or `SIGINT`,
+`main.go` gives the HTTP server 20 seconds to shut down.
 
-If you installed [wgo](https://github.com/bokwoon95/wgo), use `wgo run .`
-and it restarts every time you save.
+## Adding an endpoint
 
-## Spec-first: how to add an endpoint
-
-Your API is described in `openapi.yml`, and the Go types and routing are
-generated from that description. **You change the API by editing
-`openapi.yml`, not by editing Go.**
-
-To add an endpoint:
-
-**1.** Add it to `openapi.yml`:
+Add this operation under the existing `paths` key in `openapi.yml`.
+Keep the starter's `Error` schema for the default response.
 
 ```yaml
-paths:
   /things/{id}:
     get:
       operationId: getThing
@@ -77,166 +36,203 @@ paths:
           schema: { type: string }
       responses:
         '200':
-          description: The thing.
+          description: The requested thing.
           content:
             application/json:
               schema:
                 type: object
+                required: [id, name]
                 properties:
                   id: { type: string }
                   name: { type: string }
+        default:
+          description: Unexpected error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 ```
 
-**2.** Regenerate:
+Set `info.version` to `0.2.0`. Use three numbers without a leading `v`,
+then regenerate and build.
 
 ```sh
 homelabctl regen
+go build .
 ```
 
-**3.** Build. It will fail:
+Expect `service does not implement api.Handler (missing method GetThing)`.
+Copy the signature from `api/oas_server_gen.go` into `server.go` and
+implement the method.
 
+```go
+func (service) GetThing(_ context.Context, p api.GetThingParams) (*api.GetThingOK, error) {
+	return &api.GetThingOK{ID: p.ID, Name: "a thing"}, nil
+}
 ```
-service does not implement api.Handler (missing method GetThing)
+
+```sh
+make test
+homelabctl check
+go run .
 ```
 
-**4.** Write that method in `server.go`. Now it compiles.
+Run `curl http://localhost:3000/things/abc` in the other terminal.
+Expect `{"id":"abc","name":"a thing"}`. Commit the spec, handler and
+generated code together.
 
-That failure is the feature. Your code cannot drift from your API
-documentation, because it will not build if it does.
+## Regeneration and CI
 
-### Bump the version when the API changes
+| Files | Where to make changes |
+| --- | --- |
+| `main.go` and `server.go` | Edit startup, shutdown, handlers and middleware here. |
+| `generate.go` | Add your own `//go:generate` directives here. Regeneration runs them too. |
+| `generate_clients.go`, generated files in `api/` and `clients/ts/` | Edit the spec and run `homelabctl regen`. The generator can replace these files. |
+| `config.yaml` and `deploy/<name>/` | Edit the config, run `homelabctl render` and commit the output. |
+| Dockerfile, Makefile and workflows | Edit them in your project. To adopt a new template, see [Refreshing project files](../../README.md#refreshing-project-files). |
 
-`openapi.yml` has an `info.version`. When you change the API, bump it and
-run `homelabctl regen`. That version is what the generated clients report,
-and CI uses it to decide when to publish a release.
+The [Go service workflow](../../internal/runtime/templates/go-service/workflow.yaml)
+runs `homelabctl regen --check` before `homelabctl regen` and
+`git diff --exit-code`. Keep that order. The first command catches a
+missing spec, mismatched client versions and stale templates. Running
+the generator first could recreate a missing spec as an untracked
+file that `git diff` ignores.
 
-### Updating an existing workflow
+CI also tests and builds the service, checks the manifests and renders
+them again to catch changes under `deploy/`. For a local image, compile
+`bin/app` for the target architecture before building the container.
 
-If your workflow runs `./homelabctl regen` followed by `git diff`, add
-`./homelabctl regen --check` immediately before those commands. Otherwise
-regen can recreate a deleted `openapi.yml` as an untracked file, which
-`git diff` misses. Commit the spec alongside the generated files.
+```sh
+CGO_ENABLED=0 GOOS=linux go build -o bin/app .
+docker build .
+```
 
-For workflows that extract the version with `grep` and `awk`, use the
-[tag step in the Go service template](../../internal/runtime/templates/go-service/workflow.yaml).
-It reads `info.version` from YAML, including quoted versions.
-
-## Which files are yours
-
-This matters — some files get rewritten and your edits would be lost.
-
-| file | yours to edit? |
-|---|---|
-| `server.go` | **yes** — this is where your code goes |
-| `main.go` | **yes** — startup, shutdown, extra listeners |
-| `openapi.yml` | **yes** — this is your API |
-| `config.yaml` | **yes** — how it deploys |
-| `Dockerfile`, CI, `.gitignore` | yours after the first generation |
-| `api/` | **no** — `homelabctl regen` rewrites it |
-| `clients/ts/` | **no** — `homelabctl regen` rewrites it |
-| `deploy/` | **no** — `homelabctl render` rewrites it |
-
-Because the Dockerfile and CI are generated once and then left alone, a
-later improvement to homelabctl's conventions will not reach them
-automatically.
-
-## No spec, if you do not want one
-
-For a webhook receiver or anything with one or two endpoints, a full API
-description is overhead:
+## Starting without a spec
 
 ```sh
 homelabctl init myservice --runtime go-service --no-spec
 ```
 
-You then write routes by hand in `server.go`, and there is no
-`openapi.yml`, no `api/` directory and no generated client. Everything
-else — health check, metrics, logging, deploy pipeline — is the same.
+Register routes in `server.go`. The starter still includes `/healthz`,
+`/metrics` and a deployment workflow. While `spec: false`,
+`homelabctl regen` leaves the service alone.
 
-`homelabctl regen` on a service like this just says there is nothing to
-regenerate.
+To add a contract later, set `spec: true` in `config.yaml` and run
+`make regen`. It creates a missing `openapi.yml` and generates the server
+interface and clients. Edit the spec to match your routes and regenerate.
+Check the probe paths too. Older projects may serve `/health`.
 
-To add a spec later, set `spec: true` in `config.yaml` and run
-`make regen`. It creates a starter `openapi.yml` if needed, then
-generates the server interface and both clients. An existing spec
-always wins. `homelabctl regen --check` reports a missing spec without
-creating it.
+Regen leaves your handlers and CI workflow alone. To switch routers,
+implement `api.Handler` and mount it in `handler()`. Add generation
+checks and client release steps to CI separately.
 
-The starter describes the template API. Edit it to match your real
-endpoints and run `make regen` again. Your handwritten `server.go` and
-CI workflow stay in place. The CI check mentioned in `generate_clients.go`
-ships with the spec-first workflow. You can add that check and switch to
-the generated router independently.
+## Calling the service
 
-Older `--no-spec` projects served `/health`. The starter spec and
-default probes use `/healthz`. Check that the handler, spec and
-`probes.path` agree before deploying.
+Replace `Example/myservice` with your owner and repository. Both clients
+send the caller's name in `Client-Name` and the spec version in
+`Client-Version`.
 
-Pick a spec if other services will call yours. Pick `--no-spec` if nothing
-will.
+### Go
 
-## The client other people use
-
-Because your API is described, anyone calling your service gets a
-generated client rather than hand-written HTTP. It already handles
-timeouts, retries and giving up on a service that is down.
-
-**In Go:**
-
-```go
-import "github.com/owner/myservice/api"
-
-c, err := api.New(url, "my-caller")
-thing, err := c.GetThing(ctx, api.GetThingParams{ID: "abc"})
-```
-
-The second argument is the CALLER's own name, not the name of the
-service being called. It goes out as `Client-Name`, so whoever operates
-your service can tell who is calling.
-
-`New` with no options installs a per-attempt timeout, one retry on
-idempotent methods, a bounded `Retry-After`, and no circuit breaker.
-Options including `WithPolicy`, `WithBreaker`, `WithTimeout` and
-`WithTransport` change that. The scaffolded service's own README has the
-current figures and a worked example of each; they are the generator's
-defaults, so this guide does not restate them.
-
-Not `api.NewClient`: that is ogen's constructor and installs none of it.
-A scaffolded service's `make test` fails on any mention of
-`api.NewClient(` in a `.go` file outside `_test.go` and outside a
-directory named `api`.
-
-They install it with `go get github.com/owner/myservice@v0.2.0`.
-
-**In TypeScript:**
+For a root module released at `v0.2.0`, install the API package.
 
 ```sh
-npm install @owner/myservice-client
+go get github.com/Example/myservice/api@v0.2.0
+```
+
+Import `context` and `github.com/Example/myservice/api` in your caller.
+
+```go
+func fetchThing(ctx context.Context, url string) (*api.GetThingOK, error) {
+	c, err := api.New(url, "my-caller")
+	if err != nil {
+		return nil, err
+	}
+	return c.GetThing(ctx, api.GetThingParams{ID: "abc"})
+}
+```
+
+`api.New` allows five seconds per attempt and retries eligible requests
+once unless `Retry-After` exceeds 30 seconds. Set a context deadline to
+bound the whole call. Use `WithTimeout` for the per-attempt limit,
+`WithPolicy` for retries and `WithTransport` for a custom transport.
+The generated README shows how to enable `WithBreaker`.
+
+The lower-level `api.NewClient` omits those defaults. `make test` uses
+grep to flag `api.NewClient(` in Go files, including comments. It skips
+`_test.go` files and directories named `api`, and misses aliased imports.
+
+### TypeScript
+
+```sh
+npm install @example/myservice-client@0.2.0
 ```
 
 ```ts
-import { createClient } from '@owner/myservice-client'
+import { createClient, getThing } from '@example/myservice-client'
 
 const client = createClient({
-  baseUrl: 'https://myservice.example.com',
-  name: 'your-service-name',
+  baseUrl: 'http://localhost:3000',
+  name: 'my-caller',
 })
+const result = await getThing({ client, path: { id: 'abc' } })
 ```
 
-`name` is the CALLER's own name and is required: it goes out as
-`Client-Name`, so this service can tell who is calling it.
+For a sibling service, you can [use the local client](node-service.md#calling-a-go-service-in-the-same-repo)
+before publishing it.
 
-The first TypeScript release is published by hand — `homelabctl init`
-prints the two commands. After that CI publishes each new version
-automatically when you bump `info.version`.
+## Releasing clients
+
+### Go module tags
+
+After a successful build on a push to `main`, CI reads `info.version`
+with `yq` and creates the repository tag `v<version>` if missing.
+Copy the [tag step](../../internal/runtime/templates/go-service/workflow.yaml)
+into older workflows that use `grep` and `awk`. It handles quoted versions.
+
+In a monorepo, Go requires a [directory prefix](https://go.dev/ref/mod#vcs-version)
+for nested modules. A sibling may already have used `v0.2.0` on another
+commit. Tag the release commit for `services/myservice/go.mod` as
+`services/myservice/v0.2.0`. Consumers can then run
+`go get github.com/Example/tools/services/myservice/api@v0.2.0`.
+
+### npm packages
+
+The package is public. Sign in to npm with an account that can publish
+under the generated scope. For the first release, run this from the service
+directory. `npm ci` installs the compiler that the `prepack` script needs.
+
+```sh
+(cd clients/ts && npm ci && npm publish)
+```
+
+Keep `clients/ts/node_modules/` out of your commit.
+Configure [trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
+for that package. Use npm 11.15 or later for `--allow-publish`. Keep the
+scope lowercase and match the spelling of the GitHub owner and repository.
+For a monorepo, replace `Example/myservice` with the parent repository.
+
+```sh
+npm trust github @example/myservice-client \
+  --file publish.yaml --repo Example/myservice --allow-publish
+```
+
+For later versions, wait for the build to pass and run
+[`publish.yaml`](../../internal/runtime/templates/go-service/publish.yaml)
+manually on the release tag. In a monorepo, use the service's module tag.
+
+```sh
+gh workflow run publish.yaml --ref services/myservice/v0.2.0
+```
+
+The workflow also listens for `v*` tag pushes. The build pushes tags with
+`GITHUB_TOKEN`, and [GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+
+Each run attempts to publish every generated client version missing
+from npm. Check the log for your package and version.
 
 ## Deploying
 
-Covered in the [main guide](../../README.md#quickstart-your-first-service).
-In short: push, then once ever run
-
-```sh
-homelabctl register
-```
-
-and merge the PR it opens. Every push after that deploys itself.
+Follow the [service quickstart](../../README.md#quickstart-your-first-service).
+Run `homelabctl register` after pushing the service and again when the
+registration data changes. Review and merge the GitOps pull request.

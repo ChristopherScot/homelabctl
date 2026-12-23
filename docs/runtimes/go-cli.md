@@ -1,59 +1,25 @@
 # go-cli
 
-A command-line tool written in Go. Not deployed to the cluster —
-compiled for macOS and Linux and published as a downloadable release.
+Build shell commands with [Cobra](https://github.com/spf13/cobra).
+For a full-screen terminal app, see [go-tui](go-tui.md).
 
 ```sh
 homelabctl init mytool --runtime go-cli
-```
-
-`homelabctl` itself is a `go-cli`.
-
-## What you get
-
-```
-mytool/
-  main.go           your commands — this is where you work
-  scaffold_test.go  tests
-  update.go         a self-update command, written for you
-  completion.go     tab completion, written for you
-  VERSION           what version this is, and its changelog
-  go.mod            dependencies
-```
-
-Notice what is **not** there: no `config.yaml`, no `deploy/`, no
-Dockerfile. A CLI is not deployed, so none of that applies. `homelabctl
-render`, `regen`, `check` and `vault` have nothing to do here.
-
-Already working:
-
-- **Automatic updates on launch** — install the latest release, then execute
-  the original command exactly once on the new binary. Arguments, working
-  directory, environment, terminal streams, and exit status are preserved.
-  Checks time out after 5 seconds and downloads after 2 minutes; a failed check
-  or install reports to stderr and lets the current version continue.
-- **`mytool version`** — prints the version, stamped in by CI.
-- **`mytool update`** — downloads and installs the latest release. Your
-  users never have to find a download page.
-- **`mytool completion install`** — sets up tab completion in their shell.
-- **A release pipeline** that cross-compiles for macOS (Intel and Apple
-  Silicon) and Linux (x86 and ARM).
-
-It uses [Cobra](https://github.com/spf13/cobra), which is the standard
-way to structure a Go CLI.
-
-## Working on it
-
-```sh
 cd mytool
 go run . --help
-go test ./...
+make test
+make build
+./mytool version
 ```
+
+`make test` flags direct calls to `api.NewClient`, runs `go vet` and
+tests with the race detector. To pass arguments through Make, use
+`make run ARGS='--help'`.
 
 ## Adding a command
 
-In `main.go`, write a function returning a `*cobra.Command` and register
-it:
+Add `"strings"` to the imports in `main.go` and define `greetCmd`
+alongside the other commands. The file already imports `fmt` and `cobra`.
 
 ```go
 func greetCmd() *cobra.Command {
@@ -76,81 +42,93 @@ func greetCmd() *cobra.Command {
 }
 ```
 
-Then add it to the root command:
+In `rootCmd`, add `greetCmd()` to the existing registration.
 
 ```go
 root.AddCommand(updateCmd(), versionCmd(), greetCmd())
 ```
 
-`mytool greet world --loud` now works, and so does its `--help`.
+```sh
+go run . greet --help
+go run . greet world --loud   # HELLO, WORLD
+go test ./...
+```
+
+Keep command tests separate from `scaffold_test.go`. This project has
+no service config or manifests. `make regen` runs `go mod tidy`.
+To refresh the starter files, review the diff from
+[`init --overwrite`](../../README.md#refreshing-project-files).
 
 ## Releasing
 
-**Edit `VERSION` and push.** That is the whole process.
+Put the next tag on the first line of `VERSION`. The remaining lines
+are your changelog.
 
-The file looks like this — the first line is the version, and the rest is
-a changelog you write:
-
-```
+```text
 v0.2.0
 
 v0.2.0 add the greet command
 v0.1.0 Initial release
 ```
 
-CI releases **only when `VERSION` changes** on `main`. Tests run on every
-push; a push that does not touch `VERSION` builds and releases nothing.
-That means a release is always deliberate.
+Commit `VERSION` with the code. CI tests and builds pull requests and
+pushes to `main`. In a monorepo, add sibling module paths to both
+workflow filters. By default they cover the project and its workflow.
 
-Once it is published, released builds install it on their next invocation.
-The new process skips checking once to avoid a restart loop, then executes
-the original command. The marker is removed before command execution, so
-subsequent invocations check again. `mytool update --check` remains read-only.
-Users can also explicitly update with:
+On `main`, CI checks for a GitHub release tagged `v0.2.0`
+(`mytool/v0.2.0` in a monorepo). It publishes only if the release is
+missing. To retry a failed release, run the workflow manually on
+`main` without changing `VERSION`.
 
-```sh
-mytool update
-```
+Each release includes `checksums.txt` and archives for macOS and Linux
+on amd64 and arm64. The downloader in `update.go` expects `mytool` at
+the root of `mytool_<os>_<arch>.tar.gz`. Change the workflow and
+downloader together if you rename either.
 
-### Two things that must stay in step
+## Installing a release
 
-Neither is checked at build time, so both fail quietly if you break them:
-
-1. **`VERSION` drives releases.** Bump it in the commit that should ship.
-   A change without one ships nothing, and looks exactly like a commit
-   that was not meant to ship.
-
-2. **`update.go` downloads `mytool_<os>_<arch>.tar.gz`** from the latest
-   GitHub release, and CI builds assets with exactly that name. If you
-   rename one side, self-update breaks against a release that looks
-   perfectly fine on GitHub. Change both together or neither.
-
-A locally built binary reports its version as `dev` and refuses to
-self-update, which is deliberate — it stops a development build from
-overwriting itself with a release.
-
-## The whole repo is yours
-
-The CLI has no `config.yaml`. Its `make regen` runs `go mod tidy` to
-refresh `go.mod` and `go.sum`. You own all the source files.
-
-The trade-off is that a later improvement to homelabctl's conventions
-will never reach your tool. `init` is a starting point, not a template
-you stay attached to.
-
-## Where the binary goes
-
-Users download it and put it on their `PATH`:
+For a public standalone repo on an Apple Silicon Mac, replace `owner`
+below. On another platform, choose the matching archive.
 
 ```sh
-curl -sL https://github.com/owner/mytool/releases/latest/download/mytool_darwin_arm64.tar.gz | tar xz
-mv mytool ~/bin/
+mkdir -p "$HOME/bin"
+curl -fsSL https://github.com/owner/mytool/releases/latest/download/mytool_darwin_arm64.tar.gz | tar -xz -C "$HOME/bin"
+export PATH="$HOME/bin:$PATH"
+mytool version
+mytool completion install zsh
 ```
 
-On macOS, a downloaded binary is quarantined and will not run until:
+In a monorepo, choose the release tagged for this tool. The repository's
+latest release can belong to a sibling. See the
+[installation guide](../../README.md#install) for shell setup and
+macOS download checks.
+
+`completion.go` can add a hook to `~/.bashrc` or `~/.zshrc`. Pass
+`bash` or `zsh` after `install`, or use `--file` for another startup file.
+For fish, `mytool completion install fish` creates the completion
+directory, prints the setup command to stderr and exits with status 1.
+Run that command to write the script.
+
+## Automatic updates
+
+Release builds look for a newer stable version among the first 100
+GitHub releases. The updater needs public access because it sends no
+credentials. In a monorepo it prefers the tool's tag prefix and can
+find older releases by archive name.
+
+After an update, the new binary runs your command with the same
+arguments, working directory and terminal streams. A one-use environment
+variable prevents a second check.
+
+The check times out after 5 seconds and the download after 2 minutes.
+If the check or install fails, the current binary warns on stderr and
+continues. A failed restart stops the command.
 
 ```sh
-xattr -d com.apple.quarantine ~/bin/mytool
+mytool update --check    # report a newer version without installing
+mytool update            # install it now
 ```
 
-Worth putting both of those in your tool's own README.
+CI sets the version at link time. A `go install` build can use its
+embedded module version. Builds that report `dev` skip updates, including
+those built from untagged commits or modified checkouts.

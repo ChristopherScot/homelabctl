@@ -4,609 +4,409 @@
 
 <h1 align="center">homelabctl</h1>
 
-<p align="center">Create a service, and get it running in the cluster.</p>
+<p align="center">Create a Go or TypeScript project and deploy a service to the homelab.</p>
 
----
-
-Writing a small web service is the easy part. Getting it *running* —
-containerized, deployed, reachable at a hostname, with its secrets and its
-monitoring — is a dozen files of Kubernetes YAML that all have to agree
-with each other.
-
-`homelabctl` writes those files for you. You describe the service once, in
-a short config file, and it generates the code scaffold, the container
-build, the deployment manifests and the CI pipeline.
-
-**New to all this?** Start at [What the pieces
-are](#what-the-pieces-are). Otherwise skip to [Quickstart](#quickstart-your-first-service).
+`homelabctl init` creates a project with a Makefile and GitHub Actions
+workflows. Web services also get a Dockerfile and Kubernetes manifests.
+To change the deployment, edit `config.yaml` and run `homelabctl render`.
 
 ## Contents
 
-- [What the pieces are](#what-the-pieces-are)
+- [Runtimes](#runtimes)
 - [Install](#install)
-- [Quickstart: your first service](#quickstart-your-first-service)
-- [The five kinds of thing you can make](#the-five-kinds-of-thing-you-can-make)
+- [Quickstart](#quickstart-your-first-service)
+- [How deployment works](#how-deployment-works)
 - [Changing your service](#changing-your-service)
 - [Adding secrets](#adding-secrets)
 - [Putting it on the internet](#putting-it-on-the-internet)
+- [Scaling to zero](#scaling-to-zero)
 - [Scheduled jobs](#scheduled-jobs)
 - [Adding a database](#adding-a-database)
+- [Refreshing project files](#refreshing-project-files)
 - [Command reference](#command-reference)
 - [When something goes wrong](#when-something-goes-wrong)
 
-## What the pieces are
+## Runtimes
 
-Skip this if the words below are already familiar.
+Choose a runtime with `homelabctl init <name> --runtime <runtime>`.
 
-**Kubernetes** runs containers across a group of machines. You do not
-start a program on a particular server; you hand Kubernetes a description
-of what you want running, and it makes that true and keeps it true.
+| Runtime | Project | First command after setup |
+| --- | --- | --- |
+| [go-service](docs/runtimes/go-service.md) | Go HTTP service with an OpenAPI spec and clients in Go and TypeScript | `go run .` |
+| [node-service](docs/runtimes/node-service.md) | Fastify service with handwritten TypeScript routes | `make run` |
+| [go-cli](docs/runtimes/go-cli.md) | Cobra command-line tool for macOS and Linux | `go run . --help` |
+| [go-tui](docs/runtimes/go-tui.md) | Full-screen Bubble Tea app for macOS and Linux | `go run .` |
+| [go-mobile](docs/runtimes/go-mobile.md) | Gio app with a desktop development window and Android APK releases | `go run .` |
 
-**A manifest** is one of those descriptions — a YAML file saying "run this
-container image, call it `myservice`, give it this much memory." A working
-service needs several: one for the workload, one for the network address,
-one for the public hostname, and so on. These are what `homelabctl`
-generates.
+`homelabctl init hello` defaults to `go-service`. Use `--no-spec` to start
+a Go or Node service without `openapi.yml`. To add it later, set
+`spec: true` in `config.yaml` and run `make regen`. Match the starter spec
+to your routes. Regen leaves existing handlers and workflows alone.
 
-**A container image** is your program plus everything it needs to run,
-built once and runnable anywhere. Your service's CI builds one on every
-push.
-
-**ArgoCD** watches a git repository and makes the cluster match it. You do
-not deploy by running a command against the cluster — you commit, and Argo
-notices. This is called GitOps, and it means git history *is* the deploy
-history.
-
-**The homelab repo** is that repository. Registering your service there is
-the step that makes Argo start deploying it.
-
-**Vault** stores secrets. Your service never has a password in its code or
-its config — it names a path in Vault, and the secret is injected as an
-environment variable when the container starts.
-
-Put together, the chain looks like this:
-
-```
-you push to main
-  → CI builds a container image and pushes it
-  → ArgoCD notices the new image
-  → ArgoCD updates the cluster
-  → your new code is running
-```
-
-You do not touch the cluster directly at any point.
+To generate a typed client from someone else's spec, use
+[oapi-gen](https://github.com/ChristopherScot/oapi-gen), the generator
+behind `go-service`.
 
 ## Install
 
-Download the binary for your machine and put it somewhere on your `PATH`:
+Choose the archive for your platform from the
+[latest release](https://github.com/ChristopherScot/homelabctl/releases/latest).
+
+| Platform | Archive |
+| --- | --- |
+| Apple Silicon Mac | `homelabctl_darwin_arm64.tar.gz` |
+| Intel Mac | `homelabctl_darwin_amd64.tar.gz` |
+| Linux x86-64 | `homelabctl_linux_amd64.tar.gz` |
+| Linux ARM64 | `homelabctl_linux_arm64.tar.gz` |
+
+Choose your archive and download it in an empty directory. This example
+checks the Apple Silicon build against the release's SHA-256 checksums.
 
 ```sh
-# macOS, Apple Silicon
-curl -sL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_darwin_arm64.tar.gz | tar xz
-mv homelabctl ~/bin/
-
-# macOS, Intel
-curl -sL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_darwin_amd64.tar.gz | tar xz
-mv homelabctl ~/bin/
-
-# Linux, x86
-curl -sL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_linux_amd64.tar.gz | tar xz
-mv homelabctl ~/bin/
-
-# Linux, ARM (a Raspberry Pi, or an ARM server)
-curl -sL https://github.com/ChristopherScot/homelabctl/releases/latest/download/homelabctl_linux_arm64.tar.gz | tar xz
-mv homelabctl ~/bin/
+archive=homelabctl_darwin_arm64.tar.gz
+release=https://github.com/ChristopherScot/homelabctl/releases/latest/download
+curl -fLO "$release/$archive"
+curl -fLO "$release/checksums.txt"
+awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c -
 ```
 
-Check it works:
+Continue only if the check prints `OK` for your archive. In the same
+shell, unpack the binary into `~/bin`.
 
 ```sh
+mkdir -p "$HOME/bin"
+tar -xzf "$archive" -C "$HOME/bin" homelabctl
+export PATH="$HOME/bin:$PATH"
 homelabctl version
 ```
 
-**"command not found"** means the directory you moved it to is not on your
-`PATH`. Add it to your shell config:
+If a new terminal reports `command not found`, add the `export PATH`
+line to your shell startup file, such as `~/.zshrc`. If macOS blocks
+the download, check the source and follow
+[Apple's instructions for opening a trusted app](https://support.apple.com/en-us/102445).
+
+Run `homelabctl completion install zsh` or `homelabctl completion install bash`.
+Pass `--file` to choose a different startup file. For fish,
+`homelabctl completion install fish` creates the completion directory,
+prints the command to stderr and exits with status 1. Run the printed
+command to write the script.
+
+### Updates
+
+Release builds check for updates before each command except `update`.
+After installing a release, the new binary runs your command once with
+the same arguments, working directory and terminal streams.
+
+The check times out after 5 seconds and the download after 2 minutes.
+If the check or install fails, the current version warns on stderr and
+continues. A failed restart stops the command. Development builds
+(`dev`) skip updates.
 
 ```sh
-echo 'export PATH="$HOME/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
+homelabctl update --check   # check without installing
+homelabctl update           # install a newer release
 ```
 
-**macOS: "cannot be opened because the developer cannot be verified"** —
-macOS quarantines downloaded binaries. Clear it:
+### Project tools
 
-```sh
-xattr -d com.apple.quarantine ~/bin/homelabctl
-```
+| Tool | When you need it |
+| --- | --- |
+| [Git](https://git-scm.com/downloads) | Working with repositories and recording the source for Argo CD |
+| [GitHub CLI](https://cli.github.com/) | Creating or cloning a repository and opening the GitOps pull request |
+| [Go 1.27](https://go.dev/doc/install) | Building Go services, tools and apps |
+| [Node.js 24+](https://nodejs.org/en/download) and npm | Running a Node service or preparing the TypeScript client for a Go service |
+| [kubectl](https://kubernetes.io/docs/tasks/tools/) | Live checks during rendering, Argo CD status and troubleshooting |
+| Make | Running the same project targets as CI |
 
-Released builds check for updates on every launch. When an update is available,
-`homelabctl` installs it and runs your original command on the new version,
-preserving arguments, working directory, environment, and terminal input/output.
-For example, `homelabctl regen` updates first, then runs `regen` exactly once.
+Check `node --version` before creating a Node service. Installation
+requires Node.js 24 or later. For Android, see the
+[SDK and JDK requirements](docs/runtimes/go-mobile.md#building-an-apk).
 
-Checks time out after 5 seconds; downloads after 2 minutes. If checking or
-installing fails, the current version continues with your command. Update
-notices go to stderr. Development builds skip updates. The explicit updater
-remains available, and `update --check` only checks:
+Sign in with `gh auth login` to use GitHub. To work locally, start in an
+empty directory and run `homelabctl init hello --local-only --owner Example`.
+Replace `Example` with your GitHub user or organization. This writes
+directly into the current directory.
 
-```sh
-homelabctl update
-```
+## Quickstart (your first service)
 
-Tab completion, optionally:
+### Create the project
 
-```sh
-homelabctl completion install
-```
-
-### What else you need
-
-Install these before creating your first service. You do not need all of
-them for every kind of service — the table after this says which.
-
-| Tool | What it is | Install |
-|---|---|---|
-| [Go](https://go.dev/doc/install) | the language most services here are written in | go.dev/doc/install |
-| [Node.js 24+](https://nodejs.org/en/download) | JavaScript runtime; comes with `npm` | nodejs.org/en/download |
-| [git](https://git-scm.com/downloads) | version control | git-scm.com/downloads |
-| [gh](https://cli.github.com/) | GitHub's command line tool | cli.github.com |
-| [kubectl](https://kubernetes.io/docs/tasks/tools/) | talks to the Kubernetes cluster | kubernetes.io/docs/tasks/tools |
-
-Node must be **version 24 or newer** — check with `node --version`. A
-scaffolded node service declares that floor in its own `package.json`
-and sets `engine-strict=true`, so an older Node fails `npm install`
-rather than building something subtly different; CI runs 24 too.
-
-Which you need:
-
-| If you are making | You need |
-|---|---|
-| a Go service or Go tool | Go |
-| a Go service with an API spec | Go and Node |
-| a Node service | Node |
-| anything at all | git, gh, kubectl |
-
-Sign in to GitHub once, so `homelabctl` can create repositories for you:
-
-```sh
-gh auth login
-```
-
-**Optional but nice:** [wgo](https://github.com/bokwoon95/wgo) restarts a
-Go service every time you save a file.
-
-```sh
-go install github.com/bokwoon95/wgo@latest
-```
-
-You do **not** need to install anything else. A Node service's
-dependencies arrive with `npm install`, and the code generators run
-on demand.
-
-## Quickstart: your first service
-
-This makes a working HTTP service, gets it into GitHub, and puts it in the
-cluster. Ten minutes, most of it waiting for CI.
-
-### 1. Create it
+Start in the directory where you keep your projects.
 
 ```sh
 homelabctl init hello --runtime go-service
-```
-
-It asks for your GitHub owner if it cannot work it out, shows you what it
-is about to do, and waits for you to confirm. It then creates the GitHub
-repo, writes the files, and prints a list of next steps.
-
-You now have a directory called `hello`:
-
-```
-hello/
-  openapi.yml     what your API looks like
-  main.go         starts and stops the program
-  server.go       your actual code goes here
-  api/            generated from openapi.yml — do not edit
-  config.yaml     what this service is, for homelabctl
-  deploy/         the Kubernetes manifests, generated
-  Dockerfile      how the container gets built
-```
-
-**If the last thing it prints is a `WARNING:` about dependencies**, the
-files were written but Go could not fetch them — usually a network
-blip. Nothing is broken; just run what it tells you:
-
-```sh
-cd hello && go mod tidy
-```
-
-Until you do, `go build` and `go run` will fail, because Go will not
-build without a `go.sum`.
-
-### 2. Run it
-
-```sh
 cd hello
+```
+
+Set the owner with `--owner` or `HOMELAB_OWNER`. If you omit both,
+`init` prompts you and suggests your `gh` login when available.
+Review the plan before confirming. By default, `init` creates a public
+repository or reuses an existing one and writes files in the checkout.
+
+```text
+hello/
+  openapi.yml        API contract
+  main.go            startup and shutdown
+  server.go          handlers
+  api/               generated Go server interface and client
+  clients/ts/        generated TypeScript client
+  config.yaml        deployment settings
+  deploy/hello/      Kubernetes manifests and argocd.json
+  Dockerfile         container build
+  .github/workflows/ service build and npm publication
+```
+
+`init` can exit successfully after a dependency warning. The files are
+already on disk. Fix the cause and run `homelabctl regen` in `hello/` to
+regenerate clients, tidy the Go module and refresh the npm lockfile.
+The warning shows arguments without shell quoting.
+
+### Run it locally
+
+```sh
 go test ./...
 go run .
 ```
 
-It is now listening on port 3000. In another terminal:
+Run `curl http://localhost:3000/healthz` in a second terminal. Expect
+`{"status":"ok"}`. For restarts on save, install
+[wgo](https://github.com/bokwoon95/wgo) with
+`go install github.com/bokwoon95/wgo@latest` and run `wgo run .`.
+
+Edit handlers in `server.go`. For a [new endpoint](docs/runtimes/go-service.md#adding-an-endpoint),
+edit `openapi.yml` and run `homelabctl regen`. The compiler reports
+missing handler methods.
+
+### Push the service
+
+From `hello/`, check the files before committing.
 
 ```sh
-curl localhost:3000/healthz
-```
-
-If you installed `wgo`, use `wgo run .` instead of `go run .` and it
-restarts whenever you save.
-
-### 3. Write some code
-
-Open `server.go`. That is where your handlers live.
-
-A `go-service` is **spec-first**: `openapi.yml` describes your API, and
-the Go types and routing are generated from it. To add an endpoint, add it
-to `openapi.yml` first, then:
-
-```sh
-homelabctl regen
-```
-
-Now `go build` will fail, telling you a method is missing:
-
-```
-service does not implement api.Handler (missing method GetThing)
-```
-
-That is intentional. Write the method in `server.go` and it compiles. Your
-code cannot disagree with your API documentation, because it will not
-build if it does.
-
-### 4. Push it
-
-```sh
+homelabctl check
+homelabctl diff
+git status --short
 git add -A
 git commit -m "hello: first version"
-git push
-```
-
-CI builds the container image. Watch it:
-
-```sh
+git push -u origin main
 gh run watch
 ```
 
-### 5. Deploy it
+Wait for the build to pass. Make sure the cluster and Image Updater
+can read the [container package](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+Private images need registry credentials even when the workflow can
+push them.
+
+### Register with Argo CD
+
+Keep a checkout of the homelab GitOps repo at `~/homelab` or set
+`HOMELAB_REPO` to its path. Both checkouts need an `origin` remote.
 
 ```sh
 homelabctl register
 ```
 
-This opens a pull request against the homelab repo. Merge it, and ArgoCD
-starts deploying your service. Every push to `main` from then on deploys
-itself — you never run this again.
-
-It prints the PR's URL. If your service is already registered it says so
-and does nothing, which is safe to re-run. Anything else — an expired
-GitHub token, no network — is reported as an error with the reason.
-
-If it says **"this service has no git remote yet"**, you skipped step 4:
-commit and push first, then run this again.
-
-### 6. Check it is running
+Review and merge the GitOps registration PR. If `register` gives no
+link, look for an existing PR. The command may have updated its branch,
+or the registration may already match.
 
 ```sh
-homelabctl status          # what Argo made of it
-kubectl get pods -n hello  # the pod itself
+homelabctl status
+kubectl get pods -n hello
 ```
 
-You want `Synced / Healthy` from the first and `Running` from the
-second. If you do not get both, jump to [When something goes
-wrong](#when-something-goes-wrong).
+For this starter, look for `Synced / Healthy` and a running pod.
+See [When something goes wrong](#when-something-goes-wrong) if the
+rollout stalls.
 
-## The five kinds of thing you can make
+## How deployment works
 
-Pick with `--runtime` when you run `init`. Each has its own guide with
-more detail:
+CI builds the container image on pull requests and pushes it to
+GitHub Container Registry (GHCR) after a successful build on `main`.
 
-| runtime | what it is | guide |
-|---|---|---|
-| `go-service` | a Go web service | [docs/runtimes/go-service.md](docs/runtimes/go-service.md) |
-| `node-service` | a TypeScript web service | [docs/runtimes/node-service.md](docs/runtimes/node-service.md) |
-| `go-cli` | a command-line tool | [docs/runtimes/go-cli.md](docs/runtimes/go-cli.md) |
-| `go-tui` | a terminal app | [docs/runtimes/go-tui.md](docs/runtimes/go-tui.md) |
-| `go-mobile` | an Android app | [docs/runtimes/go-mobile.md](docs/runtimes/go-mobile.md) |
+The homelab ApplicationSet reads `<name>/argocd.json` from the GitOps
+repository. That file points Argo CD to the service repository and
+its manifest directory, such as `deploy/hello/` or
+`services/hello/deploy/hello/`. Argo CD follows the default branch
+and syncs the resources listed in `kustomization.yaml`.
 
-### `go-service` — a Go web service
+The generated workload uses `:latest` and `imagePullPolicy: IfNotPresent`.
+Image Updater tracks the digest behind `:latest` and writes it to
+`spec.source.kustomize.images` on the live Argo CD Application. The
+digest lives in the cluster, so Git history alone can't tell you which
+image is running.
 
-The default, and the one to pick if you are unsure.
-
-```sh
-homelabctl init myservice --runtime go-service
-cd myservice
-go run .
-```
-
-Your API is described in `openapi.yml` and the Go code is generated from
-it. After any change to that file, run `homelabctl regen`.
-
-This also gives anyone who wants to call your service a ready-made client
-library, in both Go and TypeScript, so they do not have to hand-write HTTP
-requests.
-
-For the other direction — a typed client for an API you do **not** own,
-from a spec someone else publishes — use
-[oapi-gen](https://github.com/ChristopherScot/oapi-gen), which is the
-generator homelabctl itself calls. Its README covers vendoring a remote
-spec and patching one that does not quite generate.
-
-**If you do not want a spec** — a webhook receiver, something with one
-endpoint — use `--no-spec`:
-
-```sh
-homelabctl init myservice --runtime go-service --no-spec
-```
-
-You then write your routes by hand in `server.go`, and there is no
-`openapi.yml` and no generated client. To add a contract later, set
-`spec: true` in `config.yaml` and run `make regen`. It creates a starter
-spec and generates the clients. Review the starter against your routes.
-Your existing handlers and CI stay as you wrote them.
-
-More: [docs/runtimes/go-service.md](docs/runtimes/go-service.md).
-
-### `node-service` — a TypeScript web service
-
-```sh
-homelabctl init myservice --runtime node-service
-cd myservice
-npm install
-npm start
-```
-
-Write routes in `server.ts` and document them in `openapi.yml`. Use
-`--no-spec` to skip the contract. With `spec: true`, `make regen`
-creates the file if missing and refreshes the npm lockfile.
-
-Useful scripts:
-
-| command | does |
-|---|---|
-| `npm start` | run it |
-| `npm run dev` | run it, restarting on every save |
-| `npm test` | run the tests |
-| `npm run typecheck` | check the types without running |
-
-More: [docs/runtimes/node-service.md](docs/runtimes/node-service.md).
-
-### `go-cli` — a command-line tool
-
-Not deployed to the cluster. Compiled for macOS and Linux and published as
-a downloadable release.
-
-```sh
-homelabctl init mytool --runtime go-cli
-cd mytool
-go run . --help
-```
-
-To release a version, edit the `VERSION` file and push. CI builds it for
-every platform and publishes it. Released tools update automatically on launch
-and then execute the original command. `mytool update --check` remains a
-read-only check.
-
-More: [docs/runtimes/go-cli.md](docs/runtimes/go-cli.md).
-
-### `go-tui` — a terminal app
-
-Like `go-cli`, but it draws a full-screen interface instead of printing
-and exiting.
-
-```sh
-homelabctl init mytui --runtime go-tui
-```
-
-Same release process as `go-cli`.
-
-More: [docs/runtimes/go-tui.md](docs/runtimes/go-tui.md).
-
-### `go-mobile` — an Android app
-
-An app you install on a phone. The interface is written in Go, and the
-same code runs in a window on your laptop while you work on it.
-
-```sh
-homelabctl init myapp --runtime go-mobile
-cd myapp
-go run .
-```
-
-Releasing works like `go-cli`: edit `VERSION` and push. CI builds an
-`.apk` and attaches it to the release, and you install it by opening
-that file on the phone.
-
-Android only — see the guide for why there is no iPhone build.
-
-More: [docs/runtimes/go-mobile.md](docs/runtimes/go-mobile.md).
+Ordinary code changes don't require another registration. Rerun
+`homelabctl register` if the team, namespace, image repository, source
+URL or manifest path changes. A rename also changes the registration
+path. Plan the old service's removal separately because deleting its
+registration can delete running resources.
 
 ## Changing your service
 
-Everything about how your service is deployed lives in `config.yaml`. Edit
-that file, then:
-
-```sh
-homelabctl render
-```
-
-That regenerates the manifests in `deploy/`. Commit and push, and Argo
-applies them.
-
-A minimal config:
+For the quickstart service, replace `example` in this minimal
+`config.yaml` with your lowercase GitHub owner.
 
 ```yaml
 name: hello
 team: me-myself-and-i
 runtime: go-service
 image:
-  repository: ghcr.io/yourname/hello
+  repository: ghcr.io/example/hello
 ```
 
-Everything you can set:
+After editing the config, run these commands from the service directory.
 
-| setting | default | what it does |
-|---|---|---|
-| `name` | required | the service's name; lowercase letters, digits and hyphens |
-| `team` | required | who owns it |
-| `runtime` | required | which kind of service this is |
-| `port` | `3000` | the port your program listens on |
-| `replicas` | `1` | how many copies to run |
-| `namespace` | the name | which Kubernetes namespace it lives in |
-| `env` | — | environment variables, literal or read from a secret |
-| `secrets` | — | secrets from Vault; see below |
-| `ingress` | — | a public hostname; see below |
-| `probes.path` | `/healthz` | the URL Kubernetes checks to see if you are alive |
-| `resources` | filled in for you | how much CPU and memory to request |
-| `kind` | `service` | set to `cronjob` to run on a schedule |
-| `manifests` | — | extra Kubernetes files you wrote yourself |
-| `minVersion` | none | turn away clients older than this; see below |
+```sh
+homelabctl render
+homelabctl check
+git status --short
+git diff -- deploy/
+```
 
-### Turning away an old client
+`render` writes manifests and refreshes `config.schema.json` for your
+editor. The CLI validates against its embedded schema. Review new files
+and remove obsolete manifests yourself. Commit the config, schema and
+generated files together.
 
-If a released client is doing harm — a browser tab polling forever on
-code that predates a fix — `minVersion` makes the service refuse it:
+| Setting | Meaning and defaults |
+| --- | --- |
+| `name` | Required. Use 1 to 40 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit. |
+| `team` | Required. Identifies the owner in labels and registration. |
+| `runtime` | Required. Use `go-service` or `node-service` for a web service. |
+| `module` | Go module path for scaffolding. The default uses the owner and repo, including `services/<name>` in a monorepo. |
+| `spec` | Defaults to `true`. Enables OpenAPI setup and regeneration. |
+| `image.repository` | Registry path without a tag. Required to render. The generated workflow logs in to GHCR. |
+| `namespace` | Defaults to the service name. |
+| `port` | The service listens on `3000` by default. |
+| `replicas` | Defaults to `1`. Sets the maximum with [scale-to-zero](#scaling-to-zero). |
+| `probes.path` | Liveness path, also used for readiness by default. Starts at `/healthz`. |
+| `probes.readyPath` | Separate readiness path for deciding whether to send traffic. |
+| `resources` | `cpuRequest` defaults to `10m`. Go defaults to `32Mi` for `memoryRequest` and `64Mi` for `memoryLimit`. For `node-service`, the defaults are `96Mi` and `256Mi`. |
+| `hardened` | Defaults to `true` for a non-root container with a read-only root filesystem. |
+| `metrics` | Defaults to `true` to add scrape annotations for `/metrics`. |
+| `env`, `secrets` | [Environment variables and credentials](#adding-secrets). |
+| `ingress` | [Hostnames and routing](#putting-it-on-the-internet). By default the service has no Ingress. |
+| `kind` | Defaults to `service`. For `cronjob`, see [Scheduled jobs](#scheduled-jobs). |
+| `manifests` | Extra files such as a [database manifest](#adding-a-database). |
+
+### Setting a minimum client version
+
+Set the oldest client version you support in `config.yaml`.
 
 ```yaml
 minVersion: v0.3.0
 ```
 
-Anything reporting an older `Client-Version` gets `410 Gone`, which the
-generated clients do not retry. Callers that send no version at all,
-like `curl` or the kubelet, are still served.
+An API request with `Client-Version: 0.2.9` now gets `410 Gone`.
+Generated clients skip retries on that response. Include the header
+when testing with `curl`. Unversioned requests still pass.
 
-You will rarely set this. It means "older than this is actively
-harmful", not "the current version", so it should trail your real
-releases by a long way.
+Use a leading `v` and three version numbers. Omitting `minVersion` or
+setting it to `v0.0.1` leaves `MIN_VERSION` unset unless you provide
+`env.MIN_VERSION`, which takes precedence.
 
-`init` writes sensible `resources` into your `config.yaml` — a Node
-service gets more memory than a Go one, because it needs it. Raise
-`memoryLimit` if your pod is being restarted with `OOMKilled`.
+If the live Deployment sets `MIN_VERSION`, preflight can block a render
+even when `minVersion` supplies that value. It checks `env` and secret
+keys for the variable. Review the proposed change before using `--force`.
 
-Two more settings exist — `patches` and `overrides` — for adjusting the
-generated manifests by hand. You are unlikely to need them; ask before reaching for
-`overrides`, which opts your service out of future improvements.
+### Patching a generated manifest
 
-⚠️ **A `patches:` entry naming a list replaces that list rather than
-merging into it.** Patching `containers` to add one field therefore
-deletes every other field on the container — its image included. To add
-an environment variable, use `env:` above, which merges. `render`
-refuses a patch that would drop a field and names what was lost.
+Key each YAML fragment by resource kind. This patch adds a Deployment
+annotation.
 
-After rendering, check the result at any time:
-
-```sh
-homelabctl check
+```yaml
+patches:
+  Deployment: |
+    metadata:
+      annotations:
+        example.com/owner: platform
 ```
 
-It inspects the generated `deploy/` directory and prints `deploy
-manifests OK`, or lists what is wrong.
+Patches merge mappings and replace **entire lists**. To add a variable,
+use `env`. A one-field `containers` patch can erase the image and other
+settings. The renderer checks for lost top-level fields on the first
+container in Deployments and CronJobs. Review the full diff.
+
+`overrides` replaces a whole generated file by filename. Its value is
+a YAML string. The renderer replaces `{{ .ImageURL }}` with
+`<image.repository>:latest`. Maintain the rest of that file yourself.
 
 ## Adding secrets
 
-Never put a password or API key in `config.yaml` — it is committed to git.
-Put it in Vault and name it:
+Put credentials in Vault. Commit only their paths and property names
+to `config.yaml`.
 
 ```yaml
 secrets:
   vaultPath: hello/config
   keys:
     - API_TOKEN
-    - DATABASE_URL
+    - DATABASE_URL: legacy_connection_string
+    - SHARED_TOKEN: other-service/config/api_token
 ```
 
-Each key becomes an environment variable in your container. `API_TOKEN`
-reads the property `api_token` at that Vault path.
+Under the `kv` mount, `API_TOKEN` reads `api_token` at `hello/config`.
+`DATABASE_URL` reads a differently named property at the same path.
+The last key reads `api_token` from `other-service/config`.
 
-If the Vault property is not named after the variable, map it:
+Preview the Vault policy and Kubernetes auth role first.
 
-```yaml
-keys:
-  - API_TOKEN: legacy_token_name
+```sh
+homelabctl vault
 ```
 
-A key can also read from a different service's Vault path, for a
-credential that belongs to something else and is shared rather than
-reissued:
+Choose narrow Vault paths. The policy grants read access to **all
+properties at each path and its descendants**, plus read and list access
+to their metadata. Review shared paths before applying.
 
-```yaml
-keys:
-  - SHARED_TOKEN: other-service/config/api_token
-```
-
-After adding secrets, give your service permission to read that path:
+Set `VAULT_ADDR` and use a token with permission to manage the policy
+and role. The CLI checks `VAULT_TOKEN`, `VAULT_TOKEN_FILE` and then
+`~/.vault-token`, which `vault login` normally writes.
 
 ```sh
 homelabctl vault --apply
+homelabctl render
+homelabctl check
 ```
 
-Run that from the service directory. Without it, the service starts,
-cannot read its secrets, and fails in a way that is not obvious from the
-logs.
+`--apply` writes the policy and role, then reads back the role to check
+bindings, policies and TTL. It leaves secret values alone. Rerun it
+after changing paths or bindings.
 
-To see what it would do without doing it, leave off `--apply`.
+After you push the manifests, External Secrets reads Vault through the
+service's ServiceAccount and SecretStore. For `hello` it refreshes the
+`hello-secrets` Kubernetes Secret hourly. The container reads the keys
+as environment variables.
 
-### A credential another tool created
+### Using a Kubernetes Secret
 
-Some credentials are not in Vault because something else mints them. A
-database created with `manifests:` writes its own connection details
-into a Kubernetes secret, and rotates them there — copying that into
-Vault would be a second copy to go stale.
-
-Name the secret and the key directly:
+If a database operator already manages a Secret, reference it directly
+alongside ordinary values. The Secret must exist in the pod's namespace.
 
 ```yaml
 env:
+  LOG_LEVEL: debug
   DATABASE_URL:
     secretKeyRef:
       name: hello-db-app
       key: uri
 ```
 
-`env:` still takes plain values too; both forms live in the same block:
+Containers read environment variables at startup. After rotating a
+Secret, check whether the pods restarted. Restart the workload if
+they still use the old value.
 
-```yaml
-env:
-  LOG_LEVEL: debug
-  DATABASE_URL:
-    secretKeyRef: { name: hello-db-app, key: uri }
-```
-
-Use `secrets:` for anything you put in Vault yourself, and this for
-anything another tool put in a Kubernetes secret.
-
-Either way, your pod restarts automatically when the secret changes —
-an environment variable is read once when the container starts, so a
-rotated password would otherwise never reach a running pod.
+The renderer lists Secret names under
+`reloader.stakater.com/secret-reload-on-change`. The homelab's
+[Reloader version](https://github.com/stakater/Reloader/blob/v1.4.16/internal/pkg/options/flags.go#L14-L22)
+looks for `secret.reloader.stakater.com/reload` by default.
+The generated annotation alone won't trigger a restart.
 
 ## Putting it on the internet
 
-By default your service has no hostname — it is reachable only from inside
-the cluster. To give it one:
-
-```yaml
-ingress:
-  hosts:
-    - hello.example.com
-```
-
-Then `homelabctl render`, commit, push.
-
-| setting | what it does |
-|---|---|
-| `hosts` | the hostnames it answers on |
-| `public` | `true` routes from the internet; otherwise LAN only |
-| `authelia` | `true` puts a login page in front. LAN only |
-| `path` | serve under a prefix like `/api` instead of `/` |
-
-A public hostname:
+Without `ingress` the service has only an in-cluster address. Point a
+domain you control at the ingress controller, then render, commit and
+push the config and manifests.
 
 ```yaml
 ingress:
@@ -615,47 +415,82 @@ ingress:
   public: true
 ```
 
-HTTPS certificates are handled for you. A hostname ending in `.lab`,
-`.local` or `.internal`, or one with no dots, cannot get a public
-certificate and is set up without one automatically.
-
-### One name on the LAN, another on the internet
-
-`public` can be set per host instead, which is what you want when only
-some of your hostnames should face the internet:
+Hosts default to LAN access. To expose just one, override `public` on
+that host.
 
 ```yaml
 ingress:
   hosts:
-    - hello.home.example.com          # LAN only
-    - name: hello.example.com         # reachable from the internet
+    - hello.home.example.com
+    - name: hello.example.com
       tls: true
       public: true
+      rateLimitRPS: 10
 ```
 
-A host with no `public` of its own follows `ingress.public`, so the
-simple form above still means what it always did.
+The renderer groups hosts by controller, TLS setting and rate limit.
+This example produces separate LAN and public Ingresses. Each public
+controller replica limits this host to 10 requests per second per
+client IP, with room for bursts.
 
-This renders two Ingress objects — one per controller — and the public
-one is always named `<service>-public`, so you can tell at a glance
-which is which.
+With `ingress.path: /api`, nginx forwards `/api/pokemon` as `/pokemon`.
+Paths must start with `/`. Only the root path can end with a slash.
 
-Behind a login page, LAN only:
+### LAN names and Authelia
+
+The renderer asks cert-manager for a certificate by default on eligible
+hosts. Single-label names and private suffixes such as `.lab`, `.local`
+and `.internal` default to HTTP. Include at least one TLS-enabled
+hostname that can get a certificate, even in a LAN-only config.
 
 ```yaml
 ingress:
   hosts:
+    - hello.home.example.com
     - hello.lab
   authelia: true
 ```
 
-`authelia` cannot cover a public host — the login page only resolves on
-the LAN, so an off-LAN request would dead-end. `render` refuses and
-names the host it objects to.
+Use `authelia: true` on the LAN to require login. The login host resolves
+only on the LAN, so validation rejects a public host in that config.
+
+## Scaling to zero
+
+Add `scaleToZero: {}` and an Ingress to stop idle pods after 900 seconds.
+This example shortens the wait to two minutes and adds a startup page.
+
+```yaml
+ingress:
+  hosts: [hello.home.example.com]
+scaleToZero:
+  idleSeconds: 120
+  wakingPage: waking-page.html
+```
+
+Create a nonempty UTF-8 file named `waking-page.html` beside
+`config.yaml` or omit `wakingPage`. The renderer stores the page in a
+ConfigMap. During a cold start the KEDA HTTP add-on can return the page
+with `Refresh: 5`. Without a page, the interceptor holds the request
+while the service starts.
+
+The cluster needs KEDA and its HTTP add-on. `render` writes
+`scale-to-zero.yaml` and routes ingress traffic through the interceptor.
+Requests sent straight to the Service bypass the interceptor and
+can't wake idle pods. Scaling to zero requires a web service with
+the root ingress path.
+
+KEDA controls the Deployment's replica count. Set `replicas` in
+`config.yaml` for the maximum. Leave `spec.replicas` out of Deployment
+patches. The renderer also rejects patches or overrides of
+`scale-to-zero.yaml` and `kustomization.yaml` while this feature is on.
+
+If NetworkPolicies restrict ingress, allow the `keda` namespace on the
+container port. A rule allowing only `ingress-nginx` blocks the
+interceptor. The renderer checks only policies listed in `manifests`.
 
 ## Scheduled jobs
 
-To run on a schedule instead of continuously:
+Use a CronJob for a program that exits when the work finishes.
 
 ```yaml
 kind: cronjob
@@ -663,35 +498,34 @@ schedule: "0 3 * * *"
 timeZone: America/New_York
 ```
 
-`schedule` is standard cron syntax — the example is 3am daily.
+This runs daily at 3 a.m. New York time. The renderer uses UTC when
+`timeZone` is absent. It sets `concurrencyPolicy: Forbid` and a
+600-second active deadline. CronJobs have no Service or health probes.
+Remove any `ingress` or `scaleToZero` setting.
 
-**Always set `timeZone`.** Without it Kubernetes reads the schedule in
-UTC, so a job you wrote for 3am runs at 11pm the previous evening.
-
-A cronjob gets no hostname and no health checks — it runs, finishes, and
-waits for the next time.
+To convert a service, run `homelabctl render` and review `deploy/<name>/`.
+Remove obsolete manifests such as `deployment.yaml` and `service.yaml`
+before running `homelabctl check`.
 
 ## Adding a database
 
-Databases are not generated, because they hold data and their setup varies.
-Write the file yourself and list it:
+If you need a new database, follow the cluster's storage and backup
+conventions. Write its manifest beside `config.yaml` and list it by
+filename in the config.
 
 ```yaml
 manifests:
   - db.yaml
 ```
 
-Put `db.yaml` next to `config.yaml`, not in `deploy/`. `render` copies it
-to `deploy/<name>/manifests/` and applies it alongside everything else.
-Name it whatever you like — your files live in their own directory, so
-they cannot clash with the generated ones.
+Use a filename without a directory path. Each nonempty YAML document
+needs `apiVersion` and `kind`. `render` copies the file to
+`deploy/<name>/manifests/` and lists it in `kustomization.yaml`.
+Commit the source file and generated copy. Argo CD applies it on sync.
 
-Every file you list must exist and be a real Kubernetes manifest — one
-with `apiVersion` and `kind`. `render` refuses otherwise rather than
-quietly leaving the resource out.
-
-⚠️ **Anything holding data needs this annotation**, or removing it from the
-list later will delete it:
+The homelab prunes resources automatically. To
+[protect a resource from pruning](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/),
+sync this annotation **before** removing the file from the resource list.
 
 ```yaml
 metadata:
@@ -699,181 +533,177 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 ```
 
-Ask before setting up a database — there may be an existing one to use,
-and the cluster has conventions for where they live.
+Deleting the GitOps registration is a separate operation. The homelab
+ApplicationSet can [delete the Application and its resources](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/Application-Deletion/).
+Don't rely on `Prune=false` to protect a database during Application
+deletion. Check backups and the operator's retention settings first.
+
+## Refreshing project files
+
+Upgrading `homelabctl` can change the output of `render` and `regen`.
+To update the Dockerfile, Makefile or workflows, start with a clean
+working tree and rerun `init` from the project directory.
+
+In a monorepo, run this in `services/hello/` and omit `--parent-repo`.
+Combining that flag with `--overwrite` targets the matching checkout
+root or the supplied directory itself. Workflow paths then reach two
+levels above that directory and can leave the checkout. Update
+monorepo workflows by hand at the repository root. Without
+`--parent-repo`, `init` looks for workflows under the service itself.
+
+```sh
+homelabctl init hello --overwrite Dockerfile,Makefile
+git status --short
+git diff
+```
+
+`--overwrite` skips GitHub repository setup. For a readable file whose
+contents would change, it shows a diff and asks before replacing it.
+If selected, `kustomization.yaml` and `argocd.json` are rewritten without
+a diff or per-file prompt. `--yes` skips all confirmation prompts.
+
+An unknown path lists eligible files. In Go projects the list includes
+`main.go` and `scaffold_test.go`, so save local edits first. It excludes
+`config.yaml`, `openapi.yml`, `server.go`, `go.mod` and `go.sum`.
+
+Check the rest of the diff too. Service projects refresh
+`config.schema.json`. Go projects run `go get -u ./...` and `go mod tidy`.
+Go services with a spec run `go generate ./...` before upgrading and
+refresh the TypeScript lockfile after tidying. Node services run
+`npm install --package-lock-only`.
+
+A normal local rerun with `--local-only` fills in missing files and
+refreshes `kustomization.yaml` and `argocd.json` even when they exist.
+Without an explicit `--runtime`, `init` checks the current directory
+for a valid config and recognizable project files. Pass the runtime
+explicitly if it can't identify the project.
 
 ## Command reference
 
-Run these from inside your service directory.
+Run service commands from the directory containing `config.yaml`.
+Most can find that file in a parent up to the repository root. The spec
+check looks in the working directory. Use `--help` for all flags.
 
-| command | what it does |
-|---|---|
-| `homelabctl init <name>` | create a new service or tool |
-| `homelabctl render` | regenerate `deploy/` after editing `config.yaml` |
-| `homelabctl register` | open a PR so Argo starts deploying this service |
-| `homelabctl regen` | create a missing spec and refresh generated files when `spec: true` |
-| `homelabctl check` | look for problems before you push |
-| `homelabctl diff` | show what `render` would change in `deploy/` |
-| `homelabctl status` | ask Argo what it made of your service (needs cluster access) |
-| `homelabctl status --all` | the same, for every service in the repo |
-| `homelabctl vault --apply` | give your service access to its secrets |
-| `homelabctl update` | update homelabctl itself |
-| `homelabctl version` | print the version |
+| Command | Action |
+| --- | --- |
+| `homelabctl init <name>` | Create a project or refresh selected files. |
+| `homelabctl render` | Write `deploy/<name>/` and refresh the editor schema. |
+| `homelabctl render --dry-run` | Load the config and try preflight. Stops before reading extra manifests or rendering output. |
+| `homelabctl register` | Open or update a GitOps registration through a pull request. |
+| `homelabctl regen` | With `spec: true`, create a missing spec and refresh generated files and dependencies. |
+| `homelabctl regen --check` | Check the spec and any managed client versions and templates without running generators. |
+| `homelabctl check [dir]` | Inspect manifests and check `openapi.yml` in the working directory if present and enabled. |
+| `homelabctl diff` | Compare a fresh render with local files, including uncommitted edits. |
+| `homelabctl image` | Print `image.repository` for the image build. |
+| `homelabctl status` | Read the service's Argo CD Application through `kubectl`. |
+| `homelabctl status --all` | Check service configs in the current Git repository. |
+| `homelabctl vault` | Print the Vault policy and role commands. Add `--apply` to write them. |
+| `homelabctl update` | Install a newer release. Add `--check` for a read-only check. |
+| `homelabctl version` | Print the running version. |
 
-Useful `init` options:
+### Options for init
 
-| flag | what it does |
-|---|---|
-| `--runtime` | which kind of service (default `go-service`) |
-| `--no-spec` | start a Go or Node service without an API spec |
-| `--parent-repo` | add to an existing repo instead of making a new one |
-| `--private` | make the GitHub repo private |
-| `--dry-run` | show what it would do, and stop |
-| `--local-only` | write the files, create nothing on GitHub |
-
-Add `--help` to any command for the full list.
+| Flag | Action |
+| --- | --- |
+| `--runtime` | Choose the project type. New projects default to `go-service`. |
+| `--owner` | Set the GitHub user or organization. Takes precedence over `HOMELAB_OWNER`. |
+| `--no-spec` | Start a Go or Node service without an OpenAPI contract. |
+| `--parent-repo tools` | For initial setup, put the project under `services/<name>/` in the `tools` repository. |
+| `--private` | Make a new GitHub repository private. |
+| `--dry-run` | Preview setup without creating a repository or writing files. |
+| `--local-only` | Skip GitHub setup. Dependency commands can still use the network. |
+| `--remote-only` | Set up the repository and checkout without scaffolding files. |
+| `--overwrite` | Refresh a comma-separated list of [project files](#refreshing-project-files) from the project directory. Omit `--parent-repo`. |
+| `--yes` | Skip confirmation prompts. Like `--dry-run`, use the `gh` login when no owner is set. |
 
 ## When something goes wrong
 
-### My pod is not running
+### A config change didn't deploy
+
+Run `homelabctl diff`. It ignores blank lines, whole-line comments
+and trailing spaces. It also masks the key and value on `image`,
+`digest` and `newTag` lines.
+
+Run `git status --short` and `git diff -- deploy/` before and after
+`homelabctl render`. Save local edits first because rendering can
+overwrite them. Push new and changed files with the config.
+
+Before writing, `render` tries to compare the config with the live
+Deployment. It can block a possible rename, missing environment variables
+or a change to an existing custom ServiceAccount. Review the warning
+before using `--force`. That flag bypasses blocking preflight findings.
+If the cluster is unreachable, rendering continues without the live check.
+
+### Argo CD skipped a manifest
+
+Run `homelabctl check`. It compares `kustomization.yaml` with the files
+on disk and checks for a top-level `images:` line. It flags invalid
+YAML, `CHANGEME` and abbreviated image hashes in generated manifests.
+If `kubectl` can list External Secrets resources, it also checks the API
+version the renderer uses.
+
+Add missing resources to `manifests` in `config.yaml` and render again.
+Rendering replaces direct edits to `kustomization.yaml`. For files under
+`manifests/`, `check` verifies only the paths. Kubernetes can still reject
+the contents during sync.
+
+### An API change broke the build
+
+Run `homelabctl regen` after editing `openapi.yml`. Implement any
+missing Go methods in `server.go`, then run `make test`. If CI reports
+stale generated files, inspect the changes from `regen` and `render`
+and commit the relevant files, including new ones.
+
+### The pod isn't running
+
+Use the service's namespace and label. For a scale-to-zero service,
+try a request through the Ingress first.
 
 ```sh
-kubectl get pods -n <your-namespace>
+kubectl get pods -n hello
+kubectl describe pods -n hello -l app=hello
+kubectl logs -n hello -l app=hello
+kubectl logs -n hello -l app=hello --previous
 ```
 
-| what you see | what it means |
-|---|---|
-| `ImagePullBackOff` | the image is missing or private. Check CI finished, and that the package is public |
-| `CrashLoopBackOff` | your program starts and immediately exits. See the logs |
-| `OOMKilled` | it used more memory than its limit. Raise `memoryLimit` in `config.yaml`, then re-render |
-| `CreateContainerConfigError` | a secret is missing. Did you run `homelabctl vault --apply`? |
-| `Pending` | the cluster has no room, or a volume is not ready |
+| Symptom | Check |
+| --- | --- |
+| `ImagePullBackOff` | Image name, registry access and the latest CI build |
+| `CrashLoopBackOff` | Previous container logs and failing probes |
+| `OOMKilled` | Memory use and `resources.memoryLimit` in `config.yaml` |
+| `CreateContainerConfigError` | Pod events for a missing Secret or key. For Vault, inspect the ExternalSecret and review `homelabctl vault`. |
+| `Pending` | Scheduling events, capacity and volume claims |
 
-Read the logs:
+A [required Secret or key](https://kubernetes.io/docs/concepts/configuration/secret/)
+can prevent startup, so check pod events even when the container has
+no logs.
 
-```sh
-kubectl logs -n <your-namespace> -l app=<your-service>
-kubectl logs -n <your-namespace> -l app=<your-service> --previous   # the crashed one
-```
-
-Get the full story on a pod:
-
-```sh
-kubectl describe pod -n <your-namespace> <pod-name>
-```
-
-### Argo says Synced and Healthy, but my change is not live
-
-Almost always the image never built. Check CI:
+### The service is healthy but the code is old
 
 ```sh
 gh run list --limit 5
+homelabctl status
+kubectl get application hello -n argocd -o jsonpath='{.spec.source.kustomize.images}'
 ```
 
-### I edited config.yaml and nothing happened
+Check that CI pushed the expected image and Image Updater recorded its
+digest. A `Synced / Healthy` Application can still point at an older
+image. Without a digest, a node may reuse a cached `:latest` image.
 
-Run `homelabctl render`, then commit and push the changed files in
-`deploy/`. Editing `config.yaml` alone changes nothing — the manifests are
-what the cluster reads.
+### The files pass local checks but sync fails
 
-To check whether you have forgotten this, run `homelabctl diff`. It says
-`up to date` when the manifests match your config, and otherwise shows
-what changed, file by file. It ignores comments, blank lines and image
-lines, so a change to only those — a new release's header comment, say —
-still says `up to date`; `homelabctl render` and then `git diff -- deploy/`
-show every change.
+`homelabctl status` reports the revision, last sync and any resource
+problems that Argo CD recorded. For example, a database can fail
+while the Deployment is healthy.
 
-### I added a file to deploy/ and it is not deployed
-
-Argo applies exactly what `deploy/<name>/kustomization.yaml` lists, so a
-file sitting in that directory unlisted is never applied. `homelabctl
-check` reports it:
-
-```
-- stray.yaml is in deploy/gadget but not listed in
-  kustomization.yaml, so Argo never applies it
-```
-
-Do not add it to `kustomization.yaml` by hand — `render` regenerates that
-file and your edit would be lost. List the manifest in `config.yaml`
-instead and re-render. See [Adding a database](#adding-a-database).
-
-### I edited openapi.yml and the build broke
-
-That is the design. Run `homelabctl regen`, then write the handler it says
-is missing.
-
-### CI fails with "out of date"
-
-Something generated was not regenerated. Run both, then commit what
-changes:
-
-```sh
-homelabctl regen
-homelabctl render
-```
-
-### My service cannot read its secrets
-
-```sh
-homelabctl vault --apply
-```
-
-Run it from the service directory, after adding `secrets:` to
-`config.yaml`.
-
-### Still stuck
-
-```sh
-homelabctl check
-homelabctl diff
-```
-
-`check` looks at the rendered `deploy/` directory for problems that
-otherwise fail silently — a file Argo will never apply because nothing
-lists it, a listed file that is missing, a leftover `CHANGEME` in a
-generated file.
-
-`diff` re-renders your config and compares it against the manifests
-committed in `deploy/` — so if you edited `config.yaml` and forgot to run
-`homelabctl render`, this is what tells you.
-
-Between them: `diff` catches a stale `deploy/`, except one that differs
-only in comments, blank lines or image lines (`homelabctl render` and
-`git diff -- deploy/` show those), and `check` catches a broken one.
-Neither talks to the cluster — for that, use `homelabctl status`.
-
-### Everything looks fine locally but it is still not running
-
-`check` and `diff` both only look at files. A manifest can be perfectly
-valid YAML and still be rejected by Kubernetes once Argo tries to apply
-it — a hand-written database, say, with a setting the cluster refuses.
-
-`homelabctl status` asks Argo directly. When everything is fine:
-
-```
-$ homelabctl status
-pokedex: Synced / Healthy
-  revision 5cfdcd2
-  last sync succeeded: successfully synced (all tasks run)
-```
-
-And when it is not, it names the resource that failed rather than just
-calling the whole service unhealthy:
-
-```
-$ homelabctl status
+```text
 pokedex: OutOfSync / Degraded
   last sync failed: one or more objects failed to apply
   cluster/pokedex-db: OutOfSync / Degraded
     instance pokedex-db-1 is not ready
 ```
 
-Healthy resources are not listed, so anything you see is something to
-look at.
-
-If your repo holds several services, `homelabctl status --all` reports
-all of them.
-
-It needs to reach the cluster, so run it from your own machine — it is
-not something CI can do for you.
+The command returns an error for Application conditions, `Degraded`
+health or `OutOfSync` status. `Progressing` alone can be normal during
+a rollout. Use `homelabctl status --all` to check other services in the
+repository.
