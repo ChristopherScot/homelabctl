@@ -65,8 +65,8 @@ type Config struct {
 	Metrics bool `yaml:"metrics"`
 
 	// MinVersion sets the client cutoff on routes that check Client-Version.
-	// With v0.3.0 here, a client sending 0.2.0 gets HTTP 410 Gone. Missing or
-	// malformed versions pass through.
+	// With v0.3.0 here, a client sending 0.2.0 gets HTTP 410 Gone. Requests
+	// without the header pass through.
 	//
 	// Keep the cutoff independent of the server build so pods agree during a
 	// rollout. An empty value or [DefaultMinVersion] leaves MIN_VERSION
@@ -86,7 +86,8 @@ type Config struct {
 	// manifests/ and include in kustomization.yaml.
 	//
 	// Removing a file can let Argo CD prune its resources on the next sync.
-	// Protect data with argocd.argoproj.io/sync-options: Prune=false.
+	// To skip pruning, sync the resource with the annotation
+	// argocd.argoproj.io/sync-options: Prune=false before removing it.
 	Manifests []string `yaml:"manifests,omitempty"`
 }
 

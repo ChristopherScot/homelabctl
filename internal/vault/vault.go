@@ -51,7 +51,7 @@ func New(token string) (*Client, error) {
 	return &Client{api: api, addr: addr}, nil
 }
 
-// Address returns VAULT_ADDR as it was when the client was created.
+// Address returns the trimmed VAULT_ADDR that [New] used.
 func (c *Client) Address() string { return c.addr }
 
 // Role binds Kubernetes service accounts and namespaces to Vault policies.
