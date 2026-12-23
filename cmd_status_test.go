@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// runStatus is the reporting half, separated from the kubectl call so a
-// test can feed it the shapes Argo actually produces.
+// Exercise report with Application status data so the test needs no cluster.
 func TestStatusReportsWhatArgoSays(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -69,7 +68,6 @@ func TestStatusReportsWhatArgoSays(t *testing.T) {
 	}
 }
 
-// A 40-char sha is trimmed; a branch or tag is left alone.
 func TestShortRev(t *testing.T) {
 	if got := shortRev(strings.Repeat("a", 40)); got != "aaaaaaa" {
 		t.Errorf("sha not shortened: %q", got)
@@ -79,12 +77,8 @@ func TestShortRev(t *testing.T) {
 	}
 }
 
-// A hand-written manifest is a RESOURCE inside the service's
-// Application, not an Application of its own.
-//
-// A CNPG Cluster from manifests/ has no Argo app to look up, so without
-// per-resource reporting a failed database reads only as "the service
-// is Degraded" with no clue which resource or why.
+// A database can fail inside the same Argo CD Application as a healthy
+// Deployment. Show the database name and its own health message.
 func TestStatusNamesTheFailingResource(t *testing.T) {
 	var a argoApp
 	a.Status.Sync.Status = "OutOfSync"
@@ -117,8 +111,6 @@ func TestStatusNamesTheFailingResource(t *testing.T) {
 	if !strings.Contains(out, "instance svc-db-1 is not ready") {
 		t.Errorf("the resource's own message was dropped:\n%s", out)
 	}
-	// Healthy resources stay quiet, or the one line that matters is
-	// buried under every Service and Deployment.
 	if strings.Contains(out, "deployment/svc") {
 		t.Errorf("a healthy resource was listed:\n%s", out)
 	}

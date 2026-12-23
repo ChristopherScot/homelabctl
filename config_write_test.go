@@ -9,9 +9,8 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// The bug this guards: configYAML used to hand-write seven fields and
-// silently drop fourteen, so a Config that had been through Load could
-// not be written back without losing most of itself.
+// Exercise nested settings and explicit false values. The old field-by-field
+// writer lost settings that Load accepted.
 func TestConfigYAMLRoundTrips(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "t", "go-service"
@@ -42,8 +41,8 @@ func TestConfigYAMLRoundTrips(t *testing.T) {
 	}
 }
 
-// Defaults must not be restated: a spelled-out default stops tracking the
-// default when it later changes.
+// Omitting these defaults lets an existing config pick up later changes to
+// them.
 func TestConfigYAMLOmitsDefaults(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "svc", "t", "go-service"

@@ -14,30 +14,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// diff shows what rendering would change, against the manifests as
-// committed in THIS repo.
-//
-// It used to compare against the GitOps repo, back when a service's
-// manifests were copied there by hand. They are not: Argo reads each
-// service's deploy/ directory from the service's own repo, and the
-// GitOps repo holds only argocd.json. Comparing against it meant every
-// manifest came back "(new)" for a service that was deployed and
-// running - four false differences out of five outputs on pokedex - and
-// the empty case printed "up to date" about a directory holding one
-// JSON file, which reads as a statement about the deployment.
-//
-// Comparing against deploy/ here makes it a real check again: the same
-// question `render` + `git diff --exit-code` asks in CI, answerable
-// before committing.
+// diffCmd compares a fresh render with local files under deploy/<service>/.
+// Argo CD reads those manifests from the service repository. The GitOps
+// repository holds the ApplicationSet parameters in argocd.json.
 func diffCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "diff",
 		Short: "show what rendering would change in deploy/",
-		Long: "Renders the config and compares it against the manifests committed\n" +
-			"in deploy/, so a change can be reviewed before it is pushed.\n\n" +
-			"Argo reads those manifests from this repo, so they are what reaches\n" +
-			"the cluster.\n\n" +
-			"Exits 1 when they differ, so CI can require them to agree.",
+		Long: "Compare a fresh render with the files on disk in deploy/<service>/.\n" +
+			"Ignore blank lines, full-line comments and trailing spaces. Treat\n" +
+			"image, digest and newTag fields alike and mask their values.\n\n" +
+			"Exit 1 on differences or errors. To see changes to the masked fields,\n" +
+			"run homelabctl render and inspect git diff.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			path, err := findConfig()
@@ -56,9 +44,6 @@ func runDiff(cfgPath string) error {
 		return err
 	}
 
-	// Where render writes, via the same helper, so the two commands
-	// cannot disagree about which directory holds this service's
-	// manifests.
 	dir := deployDir(cfgPath, c)
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("%s does not exist; run `homelabctl render` first", dir)
@@ -93,15 +78,8 @@ func runDiff(cfgPath string) error {
 		changed = append(changed, o.Path)
 	}
 
-	// No special case for the Argo Application any more: the service
-	// publishes argocd.json, an ApplicationSet in the homelab repo
-	// templates the Application from it, and that file is compared by the
-	// loop above like every other output. What used to be the most
-	// consequential file to get wrong - and the one most easily forgotten
-	// in a hand copy - is now ordinary.
-
-	// A file in the repo that render no longer produces is drift too - it
-	// will keep being applied by Argo and nothing generates it.
+	// An old manifest can remain on disk after the config stops generating
+	// it.
 	for _, extra := range unrenderedFiles(dir, outs) {
 		fmt.Printf("\n--- %s (in the repo, not generated)\n", extra)
 		changed = append(changed, extra)
@@ -115,25 +93,20 @@ func runDiff(cfgPath string) error {
 	return fmt.Errorf("%d file(s) differ: %s", len(changed), strings.Join(changed, ", "))
 }
 
-// maskImage blanks the image reference on both sides of the comparison.
-//
-// argocd-image-updater rewrites the deployed digest on every build, so the
-// image is almost never what the repo was rendered with - and it is not
-// what a config review is about. Comparing it would make every service
-// report a diff forever, which trains people to ignore the output.
-//
-// The KEY is masked along with the value: image-updater pins by `digest:`
-// where render emits `newTag:`, so comparing the key would report a diff
-// on every service too.
+// imageLine matches image references and Kustomize tag or digest fields. The
+// updater records the digest on the live Argo CD Application. Masking these
+// lines here can hide a manual image edit that CI catches with render and git
+// diff.
 var imageLine = regexp.MustCompile(`(?m)^(\s*)(?:-\s+)?(?:image|digest|newTag):.*$`)
 
+// maskImage replaces both the key and value so a digest and a tag compare
+// alike at the same indentation.
 func maskImage(s string) string {
 	return imageLine.ReplaceAllString(s, "${1}image: <managed by image-updater>")
 }
 
-// unrenderedFiles lists YAML in the service directory that render does
-// not produce. Argo applies whatever is in the directory, so a file
-// nothing generates keeps reaching the cluster with no config behind it.
+// unrenderedFiles lists extra .yaml files directly under dir. It skips
+// subdirectories and other extensions.
 func unrenderedFiles(dir string, outs []render.Output) []string {
 	generated := map[string]bool{}
 	for _, o := range outs {
@@ -154,8 +127,9 @@ func unrenderedFiles(dir string, outs []render.Output) []string {
 	return extra
 }
 
-// normalise ignores comment, blank-line and image churn, so a diff shows
-// changes of substance rather than noise.
+// normalise masks image fields, drops blank lines and whole-line comments,
+// and trims trailing spaces. Keep indentation because it changes YAML
+// structure.
 func normalise(s string) string {
 	s = maskImage(s)
 	var keep []string
@@ -169,22 +143,9 @@ func normalise(s string) string {
 	return strings.Join(keep, "\n")
 }
 
-// printDiff prints a unified-style diff of the two bodies.
-//
-// A presence-based comparison is not enough here: a line can appear in
-// both versions at different COUNTS - the common case being a value
-// rendered twice - and a diff that reports a file as changed while
-// printing nothing is worse than printing no diff at all. So this does a
-// real longest-common-subsequence walk, which gets duplicates right.
-// printRawDiff prints a unified-style diff of two bodies LITERALLY -
-// comments and blank lines included.
-//
-// printDiff normalises both sides first, which is right for comparing a
-// rendered manifest against a deployed one: there, a comment is noise.
-// It is wrong for showing what an --overwrite is about to destroy, where
-// a dropped line next to a comment block is exactly the thing worth
-// seeing. pokedex-web lost its `COPY ... dist/assets` that way and
-// crashlooped for a week.
+// printRawDiff shows what init --overwrite would replace, including comments
+// and blank lines within the file. Only trailing newlines are trimmed. A
+// missing Dockerfile COPY can otherwise be hard to spot.
 func printRawDiff(oldBody, newBody string) {
 	old := strings.Split(strings.TrimRight(oldBody, "\n"), "\n")
 	nw := strings.Split(strings.TrimRight(newBody, "\n"), "\n")
@@ -195,6 +156,8 @@ func printRawDiff(oldBody, newBody string) {
 	}
 }
 
+// printDiff uses the same normalisation as runDiff, then compares lines in
+// order so repeated lines show up when their counts differ.
 func printDiff(oldBody, newBody string) {
 	old := strings.Split(normalise(oldBody), "\n")
 	nw := strings.Split(normalise(newBody), "\n")

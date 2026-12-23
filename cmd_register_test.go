@@ -6,22 +6,8 @@ import (
 	"testing"
 )
 
-// render must not carry a --register flag any more.
-//
-// It made 30% of runRender a block that wrote no files and made one
-// network call to a different repository, and it produced flag
-// combinations that could not work:
-//
-//   - `--dry-run --register` was ACCEPTED and silently did nothing,
-//     because --dry-run returns before render.All is called. A
-//     rehearsal of registration that rehearsed nothing and exited 0.
-//   - `--force` gated registration on preflight, which inspects the
-//     live Deployment - unrelated to registering.
-//   - `--out` wrote manifests elsewhere while the PR still carried the
-//     git-derived path.
-//
-// Separate commands delete all three rather than documenting them, so
-// the flag must stay gone.
+// A render flag once let --dry-run --register exit successfully without
+// attempting registration. Keep register a separate command.
 func TestRenderHasNoRegisterFlag(t *testing.T) {
 	if f := renderCmd().Flags().Lookup("register"); f != nil {
 		t.Error("render has --register again; --dry-run --register silently does nothing")
@@ -31,20 +17,9 @@ func TestRenderHasNoRegisterFlag(t *testing.T) {
 	}
 }
 
-// The no-remote guard reads the typed field, before rendering.
-//
-// It used to be strings.Contains(entry, `"repoURL"`) against the
-// rendered JSON - reverse-engineering from serialized text a fact that
-// Source carries two calls earlier. A service whose manifests: held a
-// file containing the literal text "repoURL" would have matched the
-// wrong document and registered with an empty repoURL, which the
-// ApplicationSet interpolates straight into a live Application that
-// then fetches nothing.
+// Check the guard before the call that builds argocd.json.
 func TestRegisterRefusesWithoutARemote(t *testing.T) {
-	// Comments stripped before matching: the fix for this leaves behind
-	// an explanation that names the very call it removed, and a plain
-	// substring search finds the explanation and calls it the bug. The
-	// duration_ms regression test failed on its own fix this way.
+	// Ignore mentions of an old implementation in comments.
 	body := codeOnly(readFileForTest(t, "cmd_register.go"))
 	if strings.Contains(body, `strings.Contains(entry`) {
 		t.Error("the repoURL guard is matching rendered JSON again")
@@ -52,8 +27,6 @@ func TestRegisterRefusesWithoutARemote(t *testing.T) {
 	if !strings.Contains(body, `src.RepoURL == ""`) {
 		t.Error("the guard should read Source.RepoURL, the typed field")
 	}
-	// Before rendering, so an unregisterable service fails immediately
-	// rather than after work it discards.
 	guard := strings.Index(body, `src.RepoURL == ""`)
 	render := strings.Index(body, "render.AppEntry(")
 	if guard < 0 || render < 0 || guard > render {
@@ -61,7 +34,6 @@ func TestRegisterRefusesWithoutARemote(t *testing.T) {
 	}
 }
 
-// readFileForTest reads a source file from the package directory.
 func readFileForTest(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile(name)
@@ -71,8 +43,8 @@ func readFileForTest(t *testing.T, name string) string {
 	return string(b)
 }
 
-// codeOnly drops line comments, so a search for a removed construct
-// cannot match the comment that explains its removal.
+// codeOnly strips everything after the first // on each line. It also cuts
+// through string literals, so use it only for simple source checks.
 func codeOnly(src string) string {
 	var b strings.Builder
 	for _, line := range strings.Split(src, "\n") {

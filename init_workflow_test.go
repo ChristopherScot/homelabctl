@@ -11,22 +11,14 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/runtime"
 )
 
-// A pull request must run a monorepo service's workflow on everything a
-// merge to main would run it on. A change to a path that only push lists
-// reaches main without having run on its PR - and the workflow file is
-// the change that most needs a run, since nothing else tests an edit to CI.
-//
-// Read from the file init writes, not from Artifacts(): in a monorepo the
-// workflow lands at the repository root rather than in the service, and
-// that file is the one GitHub reads.
+// A workflow-only change should run on its own pull request. Compare the push
+// and pull_request filters in the workflow that init writes at the monorepo
+// root.
 func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 	const name = "svc"
-	// The filter entry, and where in the repository init writes the file.
 	self := ".github/workflows/" + name + ".yaml"
 
-	// Every runtime with and without a spec: a specless service can render
-	// a different workflow, and which runtimes have one is the registry's
-	// business, not this test's.
+	// A runtime can use a different workflow when the project has no spec.
 	for _, runtimeID := range runtime.Names() {
 		for _, noSpec := range []bool{false, true} {
 			label := runtimeID

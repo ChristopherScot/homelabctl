@@ -1,17 +1,9 @@
 package main
 
-// Registering a service with Argo.
-//
-// A service's manifests live in its own repo and Argo reads them there,
-// but the ApplicationSet's generator reads argocd.json from the GitOps
-// repo - a generator has exactly one repoURL. So one small file has to
-// land there, and copying it by hand was the step people forget: the
-// service is built, pushed and green, and nothing is deployed because
-// nobody remembered the copy.
-//
-// This opens a pull request rather than committing. Adding a service to
-// the cluster is a cluster change, and it gets reviewed like one - the
-// same reason app-of-apps syncs with selfHeal but not prune.
+// The homelab ApplicationSet discovers services through */argocd.json in the
+// GitOps repository. Each entry points back to manifests in the service
+// repository. Review the registration in a pull request before Argo CD picks
+// it up.
 
 import (
 	"bytes"
@@ -25,15 +17,11 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/render"
 )
 
-// gitopsRepoEnv names the GitOps repo, matching what diff already uses
-// for the local checkout.
+// gitopsRepoEnv points to the local GitOps checkout.
 const gitopsRepoEnv = "HOMELAB_REPO"
 
-// gitopsSlug is the owner/repo the ApplicationSet generator reads.
-//
-// Derived from $HOMELAB_REPO's checkout so there is one place to say
-// where the GitOps repo is, rather than a second setting that can
-// disagree with the first.
+// gitopsSlug reads owner/repo from the origin of HOMELAB_REPO or ~/homelab. An
+// unavailable checkout or unsupported remote yields an empty string.
 func gitopsSlug() string {
 	dir := strings.TrimSpace(os.Getenv(gitopsRepoEnv))
 	if dir == "" {
@@ -57,13 +45,9 @@ func gitopsSlug() string {
 	return ""
 }
 
-// openGitOpsPR proposes registering this service with Argo: one
-// argocd.json at <name>/, which the generator's */argocd.json glob
-// finds.
-//
-// Everything here is through the GitHub API rather than a local
-// checkout, so it works whether or not the GitOps repo is cloned, and
-// leaves no branch behind on this machine.
+// openGitOpsPR proposes adding or updating <name>/argocd.json on GitHub. Only
+// repository discovery needs a local checkout. The GitHub API handles the
+// branch and file writes.
 func openGitOpsPR(name, entry string) (string, error) {
 	slug := gitopsSlug()
 	if slug == "" {
@@ -72,26 +56,15 @@ func openGitOpsPR(name, entry string) (string, error) {
 	path := name + "/" + render.AppEntryFile
 	branch := "register-" + name
 
-	// What is registered now, if anything. An existing entry is not a
-	// reason to stop: argocd.json gains fields - repoURL and path did -
-	// and a service whose entry predates them renders an Application
-	// pointing nowhere. Registering has to mean "make it current", or
-	// every schema change becomes a hand-edit of every service.
-	//
-	// The blob sha is also what lets the update be a PUT rather than a
-	// create, which the API rejects for a file that exists.
-	// Two calls rather than one with a concatenating --jq: the API
-	// returns base64 WITH newlines, so joining content and sha into one
-	// string and splitting it back gives a truncated sha and a 409 on
-	// the write.
+	// Read the blob SHA for the write and the default branch contents for
+	// comparison. Fetch them separately because the base64 content can
+	// contain newlines.
 	var existing, blobSHA string
 	if out, err := exec.Command("gh", "api", "repos/"+slug+"/contents/"+path, "--jq", ".sha").Output(); err == nil {
 		blobSHA = strings.TrimSpace(string(out))
 	}
-	// The branch may already carry a version from an earlier run, whose
-	// PR is still open. The write is against the BRANCH, so its sha is
-	// the one the API wants - main's is stale there, and no sha at all
-	// is a 422 on a file that exists.
+	// A previous run may have updated the registration branch. Its file
+	// SHA takes precedence when replacing that file.
 	if out, err := exec.Command("gh", "api",
 		"repos/"+slug+"/contents/"+path+"?ref="+branch, "--jq", ".sha").Output(); err == nil {
 		if s := strings.TrimSpace(string(out)); s != "" {
@@ -117,8 +90,8 @@ func openGitOpsPR(name, entry string) (string, error) {
 	}
 	sha := strings.TrimSpace(string(head))
 
-	// A branch that already exists means a previous run got this far and
-	// the PR is presumably open; reuse it rather than failing.
+	// Try creating the branch from main. If it already exists, the next
+	// write can reuse it.
 	ref, _ := json.Marshal(map[string]string{"ref": "refs/heads/" + branch, "sha": sha})
 	create := exec.Command("gh", "api", "--method", "POST", "repos/"+slug+"/git/refs", "--input", "-")
 	create.Stdin = strings.NewReader(string(ref))
@@ -130,8 +103,7 @@ func openGitOpsPR(name, entry string) (string, error) {
 		"branch":  branch,
 	}
 	if blobSHA != "" {
-		// Replacing a file needs the sha of what is being replaced; the
-		// API refuses the write without it.
+		// Replacing an existing file requires its current blob SHA.
 		fields["message"] = "argo: update " + name
 		fields["sha"] = blobSHA
 	}
@@ -158,17 +130,9 @@ func openGitOpsPR(name, entry string) (string, error) {
 	cmd.Stderr = &stderr
 	pr, err := cmd.Output()
 	if err != nil {
-		// Only "it already exists" is not a failure.
-		//
-		// This used to return ("", nil) for ANY error, and the caller
-		// prints that as "<name> is already registered with Argo" - so
-		// an expired token, a network outage and a rate limit all
-		// reported success. The file is pushed to the branch by then,
-		// so nothing else would have noticed either.
-		//
-		// gh says "a pull request for branch ... already exists"; the
-		// message is matched rather than the exit code because gh uses
-		// 1 for everything.
+		// The branch may already have a pull request. Match the
+		// diagnostic because gh uses the same exit status for other
+		// failures, including expired credentials.
 		if strings.Contains(stderr.String(), "already exists") {
 			return "", nil
 		}

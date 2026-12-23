@@ -7,8 +7,8 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// The failure this exists for: regenerating a live service dropped three
-// env vars the config never declared, and the pod crashlooped on startup.
+// A Deployment can set variables that config.yaml lacks. Regenerating it can
+// remove settings the service needs at startup.
 func TestEnvDriftIsBlocking(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000,
 		Env: map[string]config.EnvValue{"KEEP": config.EnvLiteral("1")}}
@@ -31,7 +31,7 @@ func TestEnvDriftIsBlocking(t *testing.T) {
 	}
 }
 
-// PORT is set by the renderer, not the config, so it must not be reported.
+// The renderer can supply PORT without an env entry.
 func TestPortIsNotReportedAsDrift(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000}
 	_ = c.Complete()
@@ -40,8 +40,7 @@ func TestPortIsNotReportedAsDrift(t *testing.T) {
 	}
 }
 
-// Renaming the ServiceAccount breaks Vault auth, because the role binds to
-// the old name and that binding is not a Kubernetes object.
+// The Vault role still names the old ServiceAccount after a rename.
 func TestServiceAccountRenameIsBlocking(t *testing.T) {
 	c := &config.Config{Name: "newname", Team: "t", Runtime: "go-service", Port: 3000,
 		Secrets: &config.Secrets{VaultPath: "p", Keys: config.EnvKeys("K")}}
@@ -51,8 +50,8 @@ func TestServiceAccountRenameIsBlocking(t *testing.T) {
 	if len(f) != 1 || !f[0].Blocking {
 		t.Fatalf("expected a blocking finding, got %+v", f)
 	}
-	// The fix must tell the user to ADD the new binding before removing
-	// the old one; replacing it outright is what caused the outage.
+	// Allow both names during the transition so existing pods can still
+	// authenticate.
 	if !strings.Contains(f[0].Fix, "oldname,newname") {
 		t.Errorf("fix should show adding both names, got: %s", f[0].Fix)
 	}
@@ -67,9 +66,8 @@ func TestNoFindingWhenServiceAccountMatches(t *testing.T) {
 	}
 }
 
-// Removing `secrets:` makes render drop serviceAccountName entirely, so the
-// pod silently reverts to the default account - an identity change that is
-// invisible in a diff unless you notice a line disappeared.
+// Removing secrets drops serviceAccountName and returns the pod to the default
+// account.
 func TestDroppingSecretsRevertsToDefaultAccount(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000}
 	if err := c.Complete(); err != nil {
@@ -84,7 +82,6 @@ func TestDroppingSecretsRevertsToDefaultAccount(t *testing.T) {
 	}
 }
 
-// A pod that never had a ServiceAccount reports "default"; that is not drift.
 func TestDefaultAccountIsNotDrift(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000}
 	_ = c.Complete()
@@ -93,10 +90,8 @@ func TestDefaultAccountIsNotDrift(t *testing.T) {
 	}
 }
 
-// Secrets reach the pod through envFrom, not `env:`, so a service using
-// `secrets:` must not be told its own secret keys are undeclared drift.
-// The advice that came with that finding - "add them under env:" - would
-// have put the secret in plaintext in config.yaml.
+// API_KEY can move from an explicit env entry to a Secret imported through
+// envFrom. The variable remains available to the pod.
 func TestEnvDriftIgnoresSecretKeys(t *testing.T) {
 	c := &config.Config{
 		Name: "svc", Team: "t", Runtime: "go-service", Port: 3000,
@@ -112,7 +107,6 @@ func TestEnvDriftIgnoresSecretKeys(t *testing.T) {
 	}
 }
 
-// A genuinely undeclared variable is still drift.
 func TestEnvDriftStillCatchesAnUndeclaredVar(t *testing.T) {
 	c := &config.Config{
 		Name: "svc", Team: "t", Runtime: "go-service", Port: 3000,

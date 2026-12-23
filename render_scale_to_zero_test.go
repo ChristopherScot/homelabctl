@@ -11,8 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// A scale-to-zero front end as a service directory holds it: config.yaml,
-// the waking page beside it, and its own NetworkPolicy.
+// A Node service with a local waking page and a NetworkPolicy that allows
+// traffic from the KEDA interceptor.
 const sleepyConfig = `name: web
 team: t
 runtime: node-service
@@ -56,8 +56,8 @@ spec:
           port: 3000
 `
 
-// sleepyService writes the service directory and moves into it, with no
-// kubeconfig, so render's preflight cannot reach a real cluster.
+// sleepyService enters a temporary service directory and points KUBECONFIG at
+// a missing file to isolate preflight from the local cluster settings.
 func sleepyService(t *testing.T, policy string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -90,8 +90,8 @@ func renderedDocs(t *testing.T, path string) []map[string]any {
 			return docs
 		}
 		if err != nil {
-			// Stopping here instead would leave the checks below looking
-			// at nothing, and "no replicas" would pass by default.
+			// A parse failure can make the replicas check pass without
+			// inspecting a Deployment.
 			t.Fatalf("%s does not parse: %v", path, err)
 		}
 		if d != nil {
@@ -108,9 +108,8 @@ func get(v any, path ...string) any {
 	return v
 }
 
-// `homelabctl render` produces what a scale-to-zero service runs on, so
-// rendering again keeps it asleep-capable instead of reverting it to an
-// always-on Deployment routed straight from nginx.
+// KEDA controls the replica count. Both public and LAN requests must reach the
+// interceptor so either can wake the service.
 func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
 	dir := sleepyService(t, policyAdmitting)
 	if err := runRender(renderOpts{cfgPath: "config.yaml"}); err != nil {
@@ -165,8 +164,8 @@ func TestRenderKeepsAScaleToZeroServiceAsleepCapable(t *testing.T) {
 	}
 }
 
-// The same command refuses to write manifests whose own NetworkPolicy
-// would refuse every woken request.
+// Allowing only ingress-nginx would block requests from the interceptor in the
+// keda namespace.
 func TestRenderRefusesAPolicyThatShutsOutTheInterceptor(t *testing.T) {
 	nginxOnly := strings.Replace(policyAdmitting, `        - namespaceSelector:
             matchLabels:
@@ -182,9 +181,8 @@ func TestRenderRefusesAPolicyThatShutsOutTheInterceptor(t *testing.T) {
 	}
 }
 
-// A ConfigMap's data holds UTF-8 text. A page in another encoding would
-// be written as !!binary and no longer served as the file it is, so
-// render refuses it and says why.
+// The waking page goes in ConfigMap.data as UTF-8 text. Reject invalid bytes
+// before the YAML encoder can treat them as binary.
 func TestRenderRefusesAWakingPageThatIsNotUTF8(t *testing.T) {
 	dir := sleepyService(t, policyAdmitting)
 	latin1 := []byte("<p>Pok\xe9dex wakes up</p>\n")

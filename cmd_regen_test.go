@@ -25,9 +25,8 @@ func regenFixture(t *testing.T, specVersion, goVersion, pkgVersion string) strin
 	}
 	write("openapi.yml", "openapi: 3.0.3\ninfo:\n  title: t\n  version: "+specVersion+"\npaths: {}\n")
 	write("api/client.go", "package api\n\nconst ClientVersion = \""+goVersion+"\"\n")
-	// clients/ts/, where the generated client actually lives. The
-	// fixture used to write this at the service root, which is why a
-	// path that had stopped matching reality still passed.
+	// Use the actual client directory. A fixture at the service root once
+	// hid a stale path in syncVersions.
 	write("clients/ts/package.json", "{\n  \"name\": \"@o/t-client\",\n  \"version\": \""+pkgVersion+"\"\n}\n")
 	return dir
 }
@@ -43,7 +42,6 @@ func TestSyncVersionsReportsWhatIsStale(t *testing.T) {
 		t.Fatalf("stale = %v, want both files", stale)
 	}
 
-	// --check must not write.
 	b, _ := os.ReadFile(filepath.Join(dir, "api", "client.go"))
 	if !strings.Contains(string(b), `"0.1.0"`) {
 		t.Error("--check modified api/client.go")
@@ -78,8 +76,8 @@ func TestSyncVersionsIsQuietWhenCurrent(t *testing.T) {
 	}
 }
 
-// Rewriting package.json by re-marshalling would reorder keys and
-// reformat a file a person maintains.
+// Only the version text should change. Re-encoding package.json can reorder
+// keys and change whitespace.
 func TestPackageVersionEditPreservesTheFile(t *testing.T) {
 	in := []byte("{\n  \"name\": \"@o/t\",\n  \"version\": \"0.1.0\",\n  \"files\": [\n    \"clients/ts\"\n  ]\n}\n")
 	out, changed, err := setPackageVersion(in, "0.4.0")
@@ -93,7 +91,6 @@ func TestPackageVersionEditPreservesTheFile(t *testing.T) {
 	if !strings.Contains(got, `"version": "0.4.0"`) {
 		t.Errorf("version not set:\n%s", got)
 	}
-	// Everything else must survive byte for byte.
 	for _, want := range []string{`"name": "@o/t"`, "\"files\": [\n    \"clients/ts\"\n  ]"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("rewriting the version disturbed the rest of the file:\n%s", got)
@@ -134,8 +131,8 @@ func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
 			}
 			cfg := filepath.Join(dir, "config.yaml")
 			spec := filepath.Join(dir, "openapi.yml")
-			// Stub external tools only. The first regen must create all the
-			// files they need, including the directory the npm command uses.
+			// Stub go and npm. The shell still has to enter clients/ts/
+			// before running npm for a Go service.
 			bin := t.TempDir()
 			for _, tool := range []string{"go", "npm"} {
 				if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -171,7 +168,8 @@ func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
 			if starter.Info["title"] != o.name || starter.Info["version"] != runtime.InitialSpecVersion {
 				t.Fatalf("unexpected starter spec info: %#v", starter.Info)
 			}
-			// A rerun from a subdirectory must use the service's version.
+			// Run from a subdirectory after the author edits the starter
+			// spec.
 			custom := "openapi: 3.0.3\ninfo: {title: Mine, version: \"2.3.4\"}\npaths: {}\n"
 			if err := writeFile(spec, custom); err != nil {
 				t.Fatal(err)
@@ -193,16 +191,13 @@ func TestRegenAdoptsSpecWithoutReplacingUserFiles(t *testing.T) {
 	}
 }
 
-// regen has no --owner: it is given a service directory and nothing
-// else. The owner is the npm scope the TypeScript client publishes
-// under, so losing it renders "@/name-client", which npm rejects - at
-// publish time, long after regen reported success.
+// Without an origin, regen relies on the module owner for the npm scope.
 func TestOwnerComesFromTheModulePath(t *testing.T) {
 	for _, tc := range []struct{ mod, want string }{
 		{"module github.com/acme/svc\n", "acme"},
 		{"module github.com/acme/mono/services/svc\n\ngo 1.22\n", "acme"},
-		{"module svc\n", ""}, // no owner to find
-		{"", ""},             // no go.mod at all
+		{"module svc\n", ""}, // no owner segment
+		{"", ""},             // missing go.mod
 	} {
 		dir := t.TempDir()
 		if tc.mod != "" {
@@ -216,19 +211,8 @@ func TestOwnerComesFromTheModulePath(t *testing.T) {
 	}
 }
 
-// The TypeScript client's package.json must carry the SPEC's version,
-// not the version a service was created with.
-//
-// Two separate bugs made it lie, and both were invisible:
-//   - syncVersions looked for package.json at the service root, where it
-//     used to live. os.ReadFile failed silently after the client moved to
-//     clients/ts/, so nothing was ever rewritten.
-//   - artifactParams hardcoded InitialSpecVersion, so regen rendered the
-//     template with 0.1.0 whatever openapi.yml said.
-//
-// The result was an npm package advertising 0.1.0 while containing a
-// 0.2.0 API - a consumer pinning ^0.1.0 would get battle endpoints it
-// had no reason to expect.
+// A stale package.json advertises the wrong API version to npm users. Check
+// the file at its published location under clients/ts/.
 func TestSpecVersionReachesTheTypeScriptClient(t *testing.T) {
 	dir := regenFixture(t, "0.4.0", "0.1.0", "0.1.0")
 
@@ -279,13 +263,8 @@ func TestInvalidSpecIsNeverReplacedByAStarter(t *testing.T) {
 	check("regen", runRegen("config.yaml", false))
 }
 
-// regen must not rebuild the module path from the service name.
-//
-// A monorepo service lives at github.com/owner/repo/services/<name>, and
-// RepoURL is derived from that. Reconstructing it from the name alone
-// gives github.com/owner/<name> - a repository that does not exist - and
-// npm's --provenance then rejects the publish for a repository.url that
-// does not match the OIDC claim.
+// Keep the repository and subdirectory in the module path. A service name
+// alone cannot identify the repository for npm provenance.
 func TestModuleFromGoMod(t *testing.T) {
 	for _, tc := range []struct{ name, gomod, want string }{
 		{"monorepo", "module github.com/christopherscot/pokemon/services/pokedex\n\ngo 1.27\n",
@@ -307,10 +286,7 @@ func TestModuleFromGoMod(t *testing.T) {
 	}
 }
 
-// The owner comes from the git remote, which carries GitHub's canonical
-// casing. go.mod is lowercase by convention, and npm compares
-// repository.url against the OIDC claim literally - so taking the owner
-// from go.mod alone publishes a package that can never verify.
+// Preserve the spelling from origin for the npm provenance check.
 func TestOwnerFromRemoteKeepsGitHubCasing(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -326,7 +302,6 @@ func TestOwnerFromRemoteKeepsGitHubCasing(t *testing.T) {
 		t.Errorf("ownerFromRemote = %q, want ChristopherScot", got)
 	}
 
-	// ssh remotes too, which is what a cloned repo often has.
 	exec.Command("git", "-C", dir, "remote", "set-url", "origin",
 		"git@github.com:ChristopherScot/pokemon.git").Run()
 	if got := ownerFromRemote(dir); got != "ChristopherScot" {
@@ -334,14 +309,8 @@ func TestOwnerFromRemoteKeepsGitHubCasing(t *testing.T) {
 	}
 }
 
-// `regen --check` reports a file this tool owns that differs from its
-// template.
-//
-// It used to answer from syncVersions alone, which compares two version
-// strings, and so called a service up to date while generate_clients.go
-// - the file that names the generator the service runs - had drifted.
-// The flag says "report what is stale", and CI's own staleness gate is
-// a separate `git diff` precisely because this could not be trusted.
+// The version strings can agree even when the generated directive differs from
+// its template.
 func TestRegenCheckSeesATemplateOwnedFileDrift(t *testing.T) {
 	dir := regenFixture(t, "0.1.0", "0.1.0", "0.1.0")
 	write := func(name, body string) {
@@ -352,7 +321,6 @@ func TestRegenCheckSeesATemplateOwnedFileDrift(t *testing.T) {
 	}
 	write("go.mod", "module github.com/acme/widget\n\ngo 1.22\n")
 	write("config.yaml", "name: widget\nteam: platform\nruntime: go-service\nport: 3000\nspec: true\n")
-	// Drifted: whatever the template says, it does not say this.
 	write("generate_clients.go", "package main\n\n// not what the template renders\n")
 
 	err := runRegen(filepath.Join(dir, "config.yaml"), true)
@@ -364,18 +332,8 @@ func TestRegenCheckSeesATemplateOwnedFileDrift(t *testing.T) {
 	}
 }
 
-// A read that fails for any reason other than "not there" is not
-// "nothing to sync".
-//
-// Both files were read with `if b, err := os.ReadFile(x); err == nil`
-// and no else, so a permission or I/O failure reported the same
-// nothing as a clean file - and --check then told the user everything
-// was up to date. The comment two blocks up records the last time a
-// silent read failure here shipped a wrong version to npm.
-//
-// A directory in the file's place rather than chmod 000: root ignores
-// the mode, so the chmod version would pass in a container and prove
-// nothing.
+// A directory in place of the file makes reads fail even as root. Mode 000 can
+// still allow a privileged reader through.
 func TestSyncVersionsRefusesAnUnreadableFile(t *testing.T) {
 	for _, c := range []struct{ name, path string }{
 		{"goClient", filepath.Join("api", "client.go")},
@@ -400,8 +358,7 @@ func TestSyncVersionsRefusesAnUnreadableFile(t *testing.T) {
 	}
 }
 
-// A file that is genuinely absent is still not an error: a service
-// with no spec has no generated client to keep in step.
+// syncVersions checks only files that exist.
 func TestSyncVersionsIgnoresAMissingFile(t *testing.T) {
 	for _, path := range []string{
 		filepath.Join("api", "client.go"),

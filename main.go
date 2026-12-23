@@ -1,8 +1,6 @@
-// homelabctl scaffolds services and renders their Kubernetes manifests.
-//
-// One tool so there is one config schema and one place that encodes the
-// cluster's conventions. Languages are plugins (internal/runtime); adding a
-// runtime does not touch the manifest, Argo or CI logic.
+// Command homelabctl scaffolds projects and renders Kubernetes manifests for
+// services. The runtime supplies project files and CI workflows. The renderer
+// shares deployment conventions across runtimes.
 package main
 
 import (
@@ -15,16 +13,11 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// Version is set at build time via ldflags by the release workflow.
-//
-// `go install` passes no ldflags, so it stays empty there - but the
-// module version it was installed at is embedded in the binary, and
-// version() reads that instead. Without the fallback a go-installed
-// binary reports "dev" and refuses to self-update.
+// Version holds the release number that CI sets with -ldflags. For go install,
+// version falls back to the embedded module version.
 var Version string
 
-// version is what this binary should call itself: the ldflags value,
-// else the module version it was built from, else "dev".
+// version reports the release number or "dev" for a development build.
 func version() string {
 	var module string
 	if bi, ok := debug.ReadBuildInfo(); ok {
@@ -33,19 +26,10 @@ func version() string {
 	return pickVersion(Version, module)
 }
 
-// pickVersion is version()'s choice, separated from the build-info
-// lookup so it can be tested - a test binary has no module version of
-// its own to stand in for one.
-//
-// Only a released version counts. A build from a working tree reports
-// "(devel)", a pseudo-version derived from the commit, or a tag with
-// "+dirty" appended; none of them names a release that exists, and
-// updating from one would overwrite someone's own build with a release
-// they did not ask for.
-//
-// semver.IsValid rejects "(devel)" and "". Canonical differs from the
-// original exactly when there is build metadata, which is how "+dirty"
-// is caught - it is a suffix on an otherwise real tag.
+// pickVersion trusts the value supplied at link time. For the module version,
+// accept canonical semver tags and reject pseudo-versions. This keeps
+// self-update from replacing builds from untagged commits or modified
+// checkouts.
 func pickVersion(ldflags, modver string) string {
 	switch {
 	case ldflags != "":
@@ -63,18 +47,15 @@ func rootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "homelabctl",
 		Short: "scaffold services and render their manifests",
-		// Usage on every error buries the error itself; cobra still prints
-		// usage for genuine usage mistakes.
-		SilenceUsage: true,
-		// Cobra prints the error itself; main prints it too, so without
-		// this every failure appears twice.
+		// Let main report each error once, without the full usage
+		// text.
+		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	root.AddCommand(initCmd(), renderCmd(), regenCmd(), diffCmd(), checkCmd(), statusCmd(), registerCmd(), imageCmd(), vaultCmd(), updateCmd(), versionCmd())
 
-	// Cobra builds its own `completion` command during Execute, so it does
-	// not exist yet here and cannot be extended in place. Force it to be
-	// created now, then hang `install` off it.
+	// Create Cobra's completion command before adding the install
+	// subcommand.
 	root.InitDefaultCompletionCmd()
 	for _, c := range root.Commands() {
 		if c.Name() == "completion" {

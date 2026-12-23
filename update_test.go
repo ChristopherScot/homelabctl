@@ -23,8 +23,8 @@ import (
 	runtimes "github.com/ChristopherScot/homelabctl/internal/runtime"
 )
 
-// The subprocess uses the production updater and a local release server. Its
-// command records its actual build version and process state after startup.
+// Run the updater against a local release server. The command reports the
+// build version and process state so the test can check what survived exec.
 const updateProbe = `package main
 import (
  "encoding/json"
@@ -206,7 +206,8 @@ func TestAutoUpdateReexecutesOriginalCommand(t *testing.T) {
 				if downloads.Load() != 1 {
 					t.Fatal("expected exactly one download")
 				}
-				// A separate invocation checks again; the one-use marker must not persist.
+				// The restart marker applies to one invocation. The next
+				// should check again.
 				run("v2.0.0", 2)
 				if downloads.Load() != 1 {
 					t.Fatal("reinstalled a current version")

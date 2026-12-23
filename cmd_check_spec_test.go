@@ -32,7 +32,6 @@ func hasProblem(got []string, want string) bool {
 	return false
 }
 
-// A service that is not spec-first must not be reported as broken.
 func TestCheckSpecIgnoresMissingSpec(t *testing.T) {
 	if got := problemsFor(t, ""); len(got) != 0 {
 		t.Errorf("reported %v for a service with no spec", got)
@@ -127,12 +126,8 @@ func TestCheckSpecReportsUnparseableYAML(t *testing.T) {
 	}
 }
 
-// A path item holds more than operations: OpenAPI allows `parameters`,
-// `summary`, `description` and `$ref` beside the methods. `parameters`
-// is a LIST, and decoding every key as an operation struct failed the
-// whole file with "cannot unmarshal !!seq" - so a spec that shared a
-// path parameter could not be checked at all, and CI reported the spec
-// as invalid YAML when it was correct.
+// Shared parameters belong to the path. Decoding their list as an operation
+// used to make valid YAML fail the check.
 func TestPathLevelKeysAreNotOperations(t *testing.T) {
 	got := problemsFor(t, `
 openapi: 3.0.3

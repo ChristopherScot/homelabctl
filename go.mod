@@ -3,9 +3,8 @@ module github.com/ChristopherScot/homelabctl
 go 1.27
 
 require (
-	// Also the version every scaffolded service's //go:generate pins,
-	// stated again as OapiGenVersion in internal/runtime. Move both;
-	// TestTheGeneratorPinAgreesWithGoMod fails if you move one.
+	// Keep this in sync with internal/runtime.OapiGenVersion. Generated
+	// Go services use that constant to pin the generator in go:generate.
 	github.com/ChristopherScot/oapi-gen v0.1.4
 	github.com/hashicorp/vault-client-go v0.4.3
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3

@@ -15,9 +15,8 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/runtime"
 )
 
-// Every runtime must scaffold end to end. The unit tests call Artifacts()
-// directly, which missed a guard in runInit that rejected every go-cli
-// scaffold outright - the generation path needs its own coverage.
+// Run the local init path for every runtime. Testing Artifacts alone missed a
+// check in runInit that rejected go-cli projects.
 func TestInitGeneratesEveryRuntime(t *testing.T) {
 	for _, name := range runtime.Names() {
 		t.Run(name, func(t *testing.T) {
@@ -34,8 +33,7 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 			o := initOpts{
 				name: "svc", runtimeID: name,
 				owner: "o", localOnly: true, yes: true,
-				// Dependency resolution needs a network and is covered by
-				// the scaffold's own CI; skip it here.
+				// Keep the test independent of package registries.
 				skipTidy: true,
 			}
 			if err := runInit(o); err != nil {
@@ -46,16 +44,13 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Every runtime declares its own files; assert those rather
-			// than assuming a language.
 			a := r.Artifacts(runtime.Params{Name: "svc", Module: "m", Owner: "o", Port: 3000})
 			var want []string
 			for _, f := range a.Files {
 				want = append(want, f.Path)
 			}
 			if a.Deployable {
-				// deploy/<name>/, the same layout `render --out deploy`
-				// writes, so the copy into the homelab repo is `cp -r`.
+				// Match the deploy/<name>/ layout used by render.
 				want = append(want, "Dockerfile", "config.yaml", "openapi.yml",
 					filepath.Join("deploy", "svc", "kustomization.yaml"),
 					filepath.Join("deploy", "svc", "deployment.yaml"))
@@ -76,8 +71,8 @@ func TestInitGeneratesEveryRuntime(t *testing.T) {
 	}
 }
 
-// A scaffolded service must pass the tool's own deploy check, or the very
-// first CI run of every new service fails.
+// The generated Go workflow runs check deploy, so the starter files must pass
+// before the first push.
 func TestScaffoldPassesItsOwnCheck(t *testing.T) {
 	dir := t.TempDir()
 	wd, _ := os.Getwd()
@@ -96,8 +91,8 @@ func TestScaffoldPassesItsOwnCheck(t *testing.T) {
 	}
 }
 
-// Go requires a module's path to match where it is fetched from, so a
-// wrong value here is a module nobody can `go get` - not a style choice.
+// The Go module path needs to match the location consumers use to fetch the
+// service.
 func TestModulePath(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -146,17 +141,9 @@ func TestModulePath(t *testing.T) {
 	}
 }
 
-// Scaffolded files are handed to the service and never rewritten, which
-// is what makes them editable - and also means a template fix cannot
-// reach a service that already exists. --force is how one is pulled in,
-// and it must touch only what it names.
-// --overwrite names the files to rewrite, and a file that does not
-// exist in the service is not one of them.
-//
-// put only consulted o.overwrite for files that already existed, so
-// everything else was written unconditionally: `--overwrite
-// Dockerfile` in a monorepo service also created a .github/ there,
-// where that service's CI does not live.
+// An overwrite should skip unrelated missing files too. A Dockerfile refresh
+// once added .github/ inside a monorepo service whose workflows belonged at
+// the repository root.
 func TestOverwriteWritesNoFileItDidNotName(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "Dockerfile")
@@ -182,27 +169,16 @@ func TestOverwriteWritesNoFileItDidNotName(t *testing.T) {
 		switch e.Name() {
 		case "Dockerfile":
 		case config.SchemaFileName:
-			// Deliberately unconditional: a cache of a constant in this
-			// binary, which a stale copy silently contradicts. See
-			// config.WriteSchema.
+			// The editor schema tracks the installed CLI even during
+			// --overwrite.
 		default:
 			t.Errorf("--overwrite Dockerfile also wrote %s", e.Name())
 		}
 	}
 }
 
-// --overwrite edits a service that already exists, so it must never
-// reach the remote setup that creates a GitHub repository.
-//
-// Without this it did: run in a service directory WITHOUT
-// --local-only, it created an empty repo named after the service,
-// cloned it into the tree it was supposed to be editing, and died on
-// a manifest inside that clone.
-//
-// Asserts the call is never made, rather than letting it run and
-// relying on GitHub to refuse: that passes only because the
-// authenticated user cannot create a repo under the fixture's owner,
-// and on a machine that can, the test creates one.
+// A template refresh should never create a GitHub repository. Stub the remote
+// step so a regression cannot reach an authenticated gh account.
 func TestOverwriteNeverCreatesARemote(t *testing.T) {
 	called := false
 	orig := setupRemoteFn
@@ -219,8 +195,8 @@ func TestOverwriteNeverCreatesARemote(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	// No --local-only: that flag already skips the remote, so a test
-	// that sets it cannot catch this.
+	// Leave out --local-only so --overwrite is the reason we skip the
+	// remote.
 	o := initOpts{
 		name: "svc", runtimeID: "go-service", owner: "o", yes: true,
 		skipTidy:  true,
@@ -242,10 +218,8 @@ func TestOverwriteNeverCreatesARemote(t *testing.T) {
 	}
 }
 
-// serviceSubdirOf answers where a service sits within its repository,
-// which is what --overwrite uses in place of --parent-repo. Getting it
-// wrong rendered WORKDIR /repo/. and failed the Docker build on a
-// package.json that was never missing.
+// A Dockerfile refresh needs the service subdirectory for WORKDIR. Otherwise
+// npm can look for package.json at the repository root.
 func TestServiceSubdirOf(t *testing.T) {
 	repo := t.TempDir()
 	svc := filepath.Join(repo, "services", "web")
@@ -260,7 +234,7 @@ func TestServiceSubdirOf(t *testing.T) {
 	if err := os.MkdirAll(bare, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// A single-service repo: the service IS the root.
+	// Also cover a service whose config is at the repository root.
 	if err := os.WriteFile(filepath.Join(repo, configName), []byte("name: solo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +292,6 @@ func TestOverwriteRewritesOnlyTheNamedFiles(t *testing.T) {
 	}
 }
 
-// Without --force nothing existing is touched, which is the default a
-// re-run depends on.
 func TestWithoutOverwriteExistingFilesSurvive(t *testing.T) {
 	dir := t.TempDir()
 	mine := filepath.Join(dir, "main.go")
@@ -346,10 +318,8 @@ func TestWithoutOverwriteExistingFilesSurvive(t *testing.T) {
 	}
 }
 
-// init and `render --out deploy` must agree on where manifests go.
-// init used to write them flat, so the first render moved every file -
-// and the next-steps text had to describe a rename ("copy deploy/*.yaml
-// into the homelab repo AS <name>/") instead of a copy.
+// If init wrote flat manifests, the first render would move them into a new
+// subdirectory.
 func TestInitWritesManifestsWhereRenderDoes(t *testing.T) {
 	dir := t.TempDir()
 	o := initOpts{
@@ -367,43 +337,28 @@ func TestInitWritesManifestsWhereRenderDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Nested under the service name, which is the directory the app
-	// occupies in the homelab repo - so the copy is `cp -r`.
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "svc", "deployment.yaml")); err != nil {
 		t.Errorf("deploy/svc/deployment.yaml missing: %v", err)
 	}
-	// Not flat beside it.
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "deployment.yaml")); err == nil {
 		t.Error("a manifest was written flat into deploy/, where render would not put it")
 	}
-	// argocd.json sits WITH the manifests, unlike the per-service Argo
-	// Application it replaced: the ApplicationSet's files generator globs
-	// */argocd.json in the homelab repo, so it has to travel with the
-	// directory rather than sit above it.
+	// Store the ApplicationSet input beside the manifests for this
+	// service.
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "svc", render.AppEntryFile)); err != nil {
 		t.Errorf("deploy/svc/%s missing: %v", render.AppEntryFile, err)
 	}
-	// And the file it replaced is gone. Leaving it behind would mean two
-	// things claiming to define the Application, with the stale one still
-	// being applied by app-of-apps.
+	// The ApplicationSet replaced the standalone Application manifest.
 	if _, err := os.Stat(filepath.Join(dir, "deploy", "_argocd-application.yaml")); err == nil {
 		t.Error("init still writes _argocd-application.yaml, which the ApplicationSet replaced")
 	}
 }
 
-// --overwrite may rewrite anything init writes, including files another
-// command also maintains: init renders manifests with render.All and
-// generates api/ with the runtime's Generate, so rewriting either
-// re-runs the code that owns it rather than reimplementing it.
-// Ownership is the module's, not the command's.
-//
-// What it refuses is content a template cannot restate.
+// Check the paths accepted by --overwrite independently of whether the
+// generator and dependency commands can run.
 func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
-	// This drives the real cobra command rather than an initOpts, so it
-	// takes the owner from the environment as any non-interactive caller
-	// does. Without it the test depends on whether `gh` happens to be
-	// authenticated on the machine running it - which is true on a
-	// developer's laptop and false on a CI runner.
+	// The Cobra command resolves its own owner. The environment setting
+	// keeps it from consulting gh on the test machine.
 	t.Setenv(ownerEnv, "o")
 
 	run := func(arg string) error {
@@ -419,11 +374,11 @@ func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
 	}
 
 	for _, arg := range []string{
-		"config.yaml", // the source everything derives from
-		"openapi.yml", // the other source
-		"go.mod",      // the toolchain's, maintained by `go mod tidy`
-		"server.go",   // the seam a service replaces on purpose
-		"mian.go",     // a typo
+		"config.yaml", // service settings
+		"openapi.yml", // API contract
+		"go.mod",      // module and dependencies
+		"server.go",   // service implementation
+		"mian.go",     // misspelled main.go
 	} {
 		if err := run(arg); err == nil {
 			t.Errorf("--overwrite %s was accepted", arg)
@@ -432,8 +387,7 @@ func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
 		}
 	}
 
-	// Accepted, because init writes these with the same functions the
-	// commands that own them use.
+	// All three paths appear in the scaffold inventory.
 	for _, arg := range []string{"deploy/svc/deployment.yaml", "api/client.go", "main.go"} {
 		if err := run(arg); err != nil && strings.Contains(err.Error(), "not scaffolding") {
 			t.Errorf("--overwrite %s was refused; init writes it with the owning module's code", arg)
@@ -441,10 +395,8 @@ func TestOverwriteRefusesOnlyWhatATemplateCannotRestate(t *testing.T) {
 	}
 }
 
-// The flag's argument is cleaned to the form put looks up. Storing the
-// raw string meant `--overwrite ./main.go` passed validation and then
-// matched nothing: the file was reported as "kept", having been asked
-// for explicitly.
+// Use the path normalisation from initCmd before looking up the requested
+// file.
 func TestOverwriteNormalisesItsArgument(t *testing.T) {
 	for _, spelling := range []string{"main.go", "./main.go"} {
 		dir := t.TempDir()
@@ -474,11 +426,7 @@ func TestOverwriteNormalisesItsArgument(t *testing.T) {
 	}
 }
 
-// A registry path must be lowercase; a GitHub owner need not be. While
-// --owner defaulted to a lowercase literal these were the same string,
-// so nothing noticed they are different rules. Reading the owner from gh
-// makes "ChristopherScot" real, and ghcr.io/ChristopherScot/svc fails at
-// docker push in CI - after init, render and the whole build succeeded.
+// A mixed-case GitHub owner must still produce a lowercase registry path.
 func TestImagePathIsLowercasedIndependentlyOfTheOwner(t *testing.T) {
 	for _, owner := range []string{"ChristopherScot", "christopherscot", "MixedCase"} {
 		c, err := buildConfig(initOpts{name: "svc", owner: owner, runtimeID: "go-service"})
@@ -489,7 +437,7 @@ func TestImagePathIsLowercasedIndependentlyOfTheOwner(t *testing.T) {
 			t.Errorf("owner %q produced image %q, which a registry rejects", owner, got)
 		}
 	}
-	// And the monorepo path, which builds the string separately.
+	// The parent repository name can also contain capitals.
 	c, err := buildConfig(initOpts{name: "svc", owner: "ChristopherScot", parentRepo: "MyRepo", runtimeID: "go-service"})
 	if err != nil {
 		t.Fatal(err)
@@ -499,22 +447,9 @@ func TestImagePathIsLowercasedIndependentlyOfTheOwner(t *testing.T) {
 	}
 }
 
-// The owner decides the GitHub repo, the image path and the module path,
-// so it is asked for rather than defaulted. These are the two paths that
-// must not reach a prompt: an explicit flag and an exported env var.
-//
-// The third path - that --yes and --dry-run return instead of waiting to
-// be typed at - is NOT tested here, and a test in this process cannot
-// test it. `go test` gives the binary a closed stdin, so the prompt's
-// ReadString returns EOF immediately: deleting the `o.yes || o.dryRun`
-// branch from resolveOwner entirely leaves this file green. The
-// assertion that used to sit here spawned the real resolveOwner under a
-// 10s deadline, which could only ever catch something ELSE being slow -
-// and did, when the gh api call it makes timed out on CI and failed a
-// release with "blocked on input", naming a cause that was not there.
-//
-// Covering it for real needs seams: ghLogin faked so no subprocess runs,
-// and the prompt's reader injected so stdin can be made to block.
+// Check the two inputs that take precedence over gh and the interactive
+// prompt. Closed stdin in a Go test cannot demonstrate whether a prompt would
+// block in a terminal.
 func TestOwnerResolutionOrder(t *testing.T) {
 	t.Setenv(ownerEnv, "from-env")
 
@@ -526,11 +461,7 @@ func TestOwnerResolutionOrder(t *testing.T) {
 	}
 }
 
-// A trusted publisher is configured against the REPOSITORY, which is the
-// parent in a monorepo and the service's own repo otherwise. Getting
-// this wrong prints a command naming a repository that does not exist,
-// and the failure is an opaque npm error rather than anything about
-// repositories.
+// In a monorepo, npm trusts the publisher in the parent repository.
 func TestPublishRepoNamesTheRepositoryNotTheService(t *testing.T) {
 	if got := publishRepo(initOpts{name: "widget", parentRepo: "shop"}); got != "shop" {
 		t.Errorf("monorepo: publishRepo = %q, want shop", got)
@@ -540,9 +471,7 @@ func TestPublishRepoNamesTheRepositoryNotTheService(t *testing.T) {
 	}
 }
 
-// The publish workflow is at the repository root in both layouts,
-// because one file covers every client in the repo and npm fixes the
-// filename at setup.
+// The shared publish workflow lives at the repository root in both layouts.
 func TestPublishWorkflowPathIsTheRepoRoot(t *testing.T) {
 	if got := publishWorkflowPath(initOpts{name: "widget", parentRepo: "shop"}); got != "../../.github/workflows/publish.yaml" {
 		t.Errorf("monorepo: %q", got)
@@ -552,14 +481,8 @@ func TestPublishWorkflowPathIsTheRepoRoot(t *testing.T) {
 	}
 }
 
-// npm's trusted publishing compares every field literally, and the
-// organization is the one that bites: GitHub's OIDC token carries the
-// canonical casing (ChristopherScot), so a configuration created with a
-// lowercased owner never matches and every publish 404s with a message
-// about the package rather than the owner.
-//
-// The npm SCOPE is the opposite - npm rejects uppercase there - so the
-// two cannot simply share a value, which is exactly how they drift.
+// The package scope must be lowercase. The trusted publisher needs the GitHub
+// owner's spelling for the OIDC claim.
 func TestTrustCommandKeepsRepoCasingAndLowercasesOnlyTheScope(t *testing.T) {
 	var out bytes.Buffer
 	printTrustCommand(&out, initOpts{name: "widget", owner: "ChristopherScot", parentRepo: "shop"}, "widget")
@@ -573,17 +496,9 @@ func TestTrustCommandKeepsRepoCasingAndLowercasesOnlyTheScope(t *testing.T) {
 	}
 }
 
-// Every homelabctl command this tool prints has to be one a user can run.
-//
-// printNext told people to run `homelabctl vault config.yaml --apply`
-// for a long time. vaultCmd is cobra.NoArgs, so that fails with
-// `unknown command "config.yaml"`. The same wrong string was also baked
-// into the generated header in vaultCommands - two copies, both wrong,
-// neither checked by anything.
-//
-// Runs the printed command's arguments through the real command tree
-// rather than matching text: the bug was an arity mismatch, and only
-// cobra knows the arity.
+// Check the positional arguments printed by printNext against the Cobra
+// command tree. An earlier example passed config.yaml to vault, which takes no
+// positional arguments.
 func TestPrintedCommandsAreRunnable(t *testing.T) {
 	var buf bytes.Buffer
 	stdout := os.Stdout
@@ -614,8 +529,8 @@ func TestPrintedCommandsAreRunnable(t *testing.T) {
 			continue
 		}
 		args := strings.Fields(rest)
-		// Only the flagless prefix: resolving the subcommand is what
-		// catches an argument cobra would reject as a subcommand name.
+		// Stop at the first flag. This check covers command names and
+		// positional arguments.
 		var positional []string
 		for _, a := range args {
 			if strings.HasPrefix(a, "-") {
@@ -638,24 +553,14 @@ func TestPrintedCommandsAreRunnable(t *testing.T) {
 	}
 }
 
-// kustomization.yaml and argocd.json are computed from config.yaml with
-// nothing of the author's in them, so init rewrites them on every run.
-//
-// They used to fall under the "skip what already exists" rule that
-// protects a service's source. That rule is right for server.go and
-// wrong for these: kustomization.yaml LISTS the other files, so a
-// re-run that wrote a new manifest kept a resources: block that did not
-// mention it. The manifest was committed, visible in the diff, and
-// never applied - argocd.json is the same shape, carrying a repoURL
-// that goes stale the same way.
+// A normal rerun should refresh the resource list and Argo CD source path.
+// Keeping a stale Kustomization can leave a new manifest out of the sync.
 func TestInitRewritesDerivedFiles(t *testing.T) {
 	for _, name := range []string{"kustomization.yaml", "argocd.json"} {
 		if !derived(filepath.Join("deploy", "svc", name)) {
 			t.Errorf("%s is not treated as derived, so a re-run keeps a stale copy", name)
 		}
 	}
-	// Everything a service owns must still be protected, or a re-run
-	// silently reverts the author's work.
 	for _, name := range []string{
 		"server.go", "main.go", "config.yaml", "openapi.yml",
 		filepath.Join("deploy", "svc", "deployment.yaml"),
@@ -667,14 +572,8 @@ func TestInitRewritesDerivedFiles(t *testing.T) {
 	}
 }
 
-// --parent-repo identifies the repo by its REMOTE, not by the name of
-// the directory it happens to sit in.
-//
-// Comparing filepath.Base(root) assumed the checkout is named after the
-// repo. Clone it anywhere else - a worktree, a CI checkout, or just
-// `git clone <url> work` - and init decided it was NOT inside the
-// parent repo and created one as a subdirectory:
-// <repo>/hlx-mono/services/<name>, inside the repo it was standing in.
+// The local --parent-repo check needs to recognise a checkout whose directory
+// name differs from origin.
 func TestParentRepoMatchesOnTheRemote(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -688,8 +587,6 @@ func TestParentRepoMatchesOnTheRemote(t *testing.T) {
 		}
 	}
 
-	// The directory is NOT named after the repo, which is the case that
-	// used to produce a nested copy.
 	if !repoNameMatches(dir, "the-real-name") {
 		t.Error("a repo whose directory has a different name was not recognised")
 	}
@@ -698,8 +595,7 @@ func TestParentRepoMatchesOnTheRemote(t *testing.T) {
 	}
 }
 
-// With no origin, the directory name is still the answer: a repo that
-// was never pushed has nothing else to go on.
+// Without origin, repoNameMatches uses the checkout directory name.
 func TestParentRepoFallsBackToTheDirectory(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command("git", "init", "-q")
@@ -712,13 +608,8 @@ func TestParentRepoFallsBackToTheDirectory(t *testing.T) {
 	}
 }
 
-// scaffold_test.go must stay overwritable.
-//
-// It is the delivery path for a fix to the scaffolded tests: without
-// it, a service scaffolded last month never receives one, which is the
-// gap that left a live service's server.go without client logging for
-// three versions. A service's OWN tests belong in a file it names, and
-// nothing here touches those.
+// Keep scaffold_test.go eligible so projects can adopt fixes to the starter
+// tests. Service-specific tests belong in separate files.
 func TestScaffoldTestsCanBeOverwritten(t *testing.T) {
 	if !overwritable("scaffold_test.go") {
 		t.Error("scaffold_test.go is refused, so a fix to the scaffolded tests " +
@@ -726,14 +617,9 @@ func TestScaffoldTestsCanBeOverwritten(t *testing.T) {
 	}
 }
 
-// A re-run must not change what the service IS.
-//
-// --runtime carries a default that is right for a new service and wrong
-// for every re-run, and nothing read back what was already there. In a
-// node-service `--overwrite Makefile` replaced an npm Makefile with a
-// go one; in a go-cli - which writes no config.yaml, so nothing on disk
-// said what it was - it scaffolded an entire second service on top:
-// api/, clients/, deploy/, Dockerfile, openapi.yml, server.go.
+// A Makefile refresh without --runtime should use the existing runtime.
+// Falling back to go-service once added a server and deployment to a CLI
+// project.
 func TestARerunDoesNotChangeTheRuntime(t *testing.T) {
 	for _, tc := range []struct{ runtime, keeps string }{
 		{"node-service", "npm"},
@@ -754,8 +640,8 @@ func TestARerunDoesNotChangeTheRuntime(t *testing.T) {
 			}
 			before := ls(t, dir)
 
-			// The command a maintainer runs to pick up a template
-			// change. No --runtime, so the flag holds its default.
+			// Simulate the default value Cobra supplies when --runtime
+			// is absent.
 			again := o
 			again.runtimeID, again.runtimeGiven = "go-service", false
 			again.overwrite = map[string]bool{"Makefile": true}
@@ -815,8 +701,6 @@ func TestARerunKeepsTheRuntimeFromConfig(t *testing.T) {
 		t.Fatalf("a node-service Makefile should drive npm:\n%s", first)
 	}
 
-	// The same command a maintainer runs to pick up a template change,
-	// without repeating --runtime. The default is go-service.
 	again := o
 	again.runtimeID = "go-service"
 	again.overwrite = map[string]bool{"Makefile": true}
@@ -837,14 +721,8 @@ func TestARerunKeepsTheRuntimeFromConfig(t *testing.T) {
 	}
 }
 
-// render refreshes config.schema.json, not just the manifests.
-//
-// The schema is a cache of a constant compiled into this binary, and it
-// used to be written only by init. So a field added to config.yaml
-// passed locally - the CLI validates against the compiled Schema - and
-// was rejected in CI, which validates against the committed file. The
-// visible failure was a Docker Hub 401 three steps later, because
-// `homelabctl image` exited quietly and the image name came out empty.
+// An old config.schema.json can disagree with the schema the CLI uses to
+// validate config.yaml. Render should refresh the local copy.
 func TestRenderRefreshesAStaleSchema(t *testing.T) {
 	dir := t.TempDir()
 	o := initOpts{
@@ -881,15 +759,8 @@ func TestRenderRefreshesAStaleSchema(t *testing.T) {
 	}
 }
 
-// --overwrite replaces a file the service may have edited, so it has to
-// say what is being lost and get a yes for it. It printed nothing and
-// asked nothing: pokedex-web's Dockerfile lost its
-// `COPY ... dist/assets ./assets` to a template regen that way, and the
-// pod crashlooped 1805 times over a week while the previous ReplicaSet
-// kept serving, so nothing paged.
-//
-// Driven with yes:false and no stdin, which is what a refusal looks
-// like: the read returns EOF, that is not "y", and the file survives.
+// With no input the confirmation prompt gets EOF. The original file must
+// survive that refusal.
 func TestOverwriteWithoutConfirmationLeavesTheFileAlone(t *testing.T) {
 	dir := t.TempDir()
 	mine := filepath.Join(dir, "main.go")
@@ -926,9 +797,8 @@ func TestOverwriteWithoutConfirmationLeavesTheFileAlone(t *testing.T) {
 	}
 }
 
-// Identical content is a no-op, not a question: a service that has not
-// diverged from the template should not be prompted about a rewrite that
-// changes nothing.
+// Skip the confirmation prompt if replacing the file would leave its contents
+// unchanged.
 func TestOverwriteOfUnchangedContentAsksNothing(t *testing.T) {
 	dir := t.TempDir()
 
@@ -946,12 +816,10 @@ func TestOverwriteOfUnchangedContentAsksNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// First run scaffolds everything.
 	if err := setupLocal(o, &c, r, dir); err != nil {
 		t.Fatal(err)
 	}
-	// Second run names a file for overwrite whose content is unchanged.
-	// With yes:false this would block on a prompt if one were asked.
+	// With yes false, an unexpected prompt would see EOF and abort.
 	o.overwrite = map[string]bool{"main.go": true}
 	o.yes = false
 	if err := setupLocal(o, &c, r, dir); err != nil {

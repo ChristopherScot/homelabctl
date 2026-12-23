@@ -11,18 +11,11 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/render"
 )
 
-// Abbreviated SHAs are the mistake this catches: they look like valid tags
-// and fail only at pull time, as ImagePullBackOff with the app still
-// showing Synced.
-
-// renderOpts is what `render` was asked to do. A struct rather than eight
-// positional parameters, matching initOpts: four consecutive strings at a
-// call site are indistinguishable from each other, and the compiler
-// cannot catch a transposition.
+// renderOpts holds the config path and render flags.
 type renderOpts struct {
 	cfgPath string
 
-	out string // directory to write manifests into
+	out string // output base directory
 
 	dryRun bool
 	force  bool
@@ -33,12 +26,12 @@ func renderCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "render",
 		Short: "render manifests from a config",
-		Long: "Render every manifest from config.yaml. Run it after changing the\n" +
-			"config; the manifests are derived from it and nothing else.\n\n" +
-			"It takes no image reference. argocd-image-updater owns the running\n" +
-			"version: it resolves :latest to a digest and writes that into\n" +
-			"kustomization.yaml, so a rendered manifest always names :latest.\n" +
-			"Rendering is therefore deterministic and CI can diff its output.",
+		Long: "Write manifests under deploy/<service>/ and refresh the editor schema\n" +
+			"beside config.yaml. Render reads the config, any files it names and\n" +
+			"the Git origin when available.\n\n" +
+			"Generated workloads use :latest by default. In this cluster the image\n" +
+			"updater pins the digest on the live Argo CD Application.\n" +
+			"Use --dry-run to run preflight without rendering or writing files.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var err error
@@ -48,15 +41,11 @@ func renderCmd() *cobra.Command {
 			return runRender(o)
 		},
 	}
-	// Empty, not ".": the default is deploy/ beside config.yaml, which
-	// is where init writes and where the files already are. Defaulting
-	// to the working directory wrote them wherever you happened to
-	// stand; defaulting to the config's directory wrote them one level
-	// above the ones it should have replaced, leaving the originals
-	// stale while reporting success.
+	// An empty --out lets runRender resolve deploy/ relative to the
+	// config, even when invoked from a subdirectory.
 	cmd.Flags().StringVar(&o.out, "out", "", "directory to write manifests into (default: deploy/ beside config.yaml)")
-	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "check against the running service and write nothing")
-	cmd.Flags().BoolVar(&o.force, "force", false, "write even if the change would break the running service")
+	cmd.Flags().BoolVar(&o.dryRun, "dry-run", false, "load the config and run preflight without rendering files")
+	cmd.Flags().BoolVar(&o.force, "force", false, "continue despite blocking preflight findings")
 	return cmd
 }
 
@@ -70,10 +59,9 @@ func runRender(o renderOpts) error {
 		return fmt.Errorf("image.repository is required to render")
 	}
 
-	// Compare against what is actually running before touching anything.
-	// Regenerating a live service can silently drop env vars it declares
-	// nowhere, or rename an identity Vault still authorizes by the old
-	// name - both invisible until the pod crashloops.
+	// Check the live Deployment before overwriting the local files. An
+	// omitted environment variable or a renamed ServiceAccount can break
+	// the next rollout.
 	findings, err := preflight(c)
 	switch {
 	case err != nil:
@@ -84,7 +72,6 @@ func runRender(o renderOpts) error {
 				"fix config.yaml, or pass --force if this is intended")
 		}
 	case !o.dryRun:
-		// nothing to report
 	default:
 		fmt.Println("preflight: no drift from the running service")
 	}
@@ -93,8 +80,8 @@ func runRender(o renderOpts) error {
 		return nil
 	}
 
-	// An override naming a file that is never generated is a typo, and
-	// silently dropping it leaves the author believing it applied.
+	// A dry run stops before reading extra files or validating the
+	// rendered output.
 	src, err := withServiceFiles(gitSource(o.cfgPath), c, o.cfgPath)
 	if err != nil {
 		return err
@@ -103,9 +90,8 @@ func runRender(o renderOpts) error {
 	if err != nil {
 		return err
 	}
-	// --out overrides the BASE, not the layout: manifests still land in
-	// <out>/<name>, so a redirected render has the same shape as a
-	// normal one and diff can still read it.
+	// --out changes the base directory. Keep the service subdirectory and
+	// the Git-derived path in argocd.json.
 	dir := deployDir(o.cfgPath, c)
 	if o.out != "" {
 		dir = filepath.Join(o.out, c.Name)
@@ -115,9 +101,8 @@ func runRender(o renderOpts) error {
 	}
 	for _, o := range outs {
 		p := filepath.Join(dir, o.Path)
-		// An Output path may be nested - hand-written manifests render
-		// under manifests/ - so the directory is created per file rather
-		// than once for the service.
+		// User manifests and generated files can live in different
+		// subdirectories.
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
@@ -127,20 +112,8 @@ func runRender(o renderOpts) error {
 		fmt.Println("wrote", p)
 	}
 
-	// The schema too, beside config.yaml rather than in deploy/.
-	//
-	// It is a cache of a constant compiled into this binary, so a copy
-	// left by an older homelabctl describes fields the tool no longer
-	// has and omits the ones it gained. It used to be written only by
-	// init, which meant a field added to config.yaml passed locally -
-	// the CLI validates against the compiled Schema - and was rejected
-	// in CI, which validates against the committed file. The visible
-	// failure was a Docker Hub 401 three steps later, because
-	// `homelabctl image` exited quietly and the image name came out
-	// empty.
-	//
-	// Not under --out: that redirects the manifests, and the schema
-	// belongs to the service directory whatever deploy/ is doing.
+	// Refresh the local editor schema from this binary. Even with --out,
+	// config.yaml refers to a schema beside it.
 	if err := config.WriteSchema(filepath.Dir(o.cfgPath)); err != nil {
 		return err
 	}

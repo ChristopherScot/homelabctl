@@ -20,12 +20,9 @@ func writeConfig(t *testing.T, dir, body string) string {
 	return p
 }
 
-// One bare line and nothing else: the caller is a shell doing
+// Extra stdout would become part of the image name in the workflow.
 //
 //	echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
-//
-// so anything extra on stdout - a banner, a trailing comment, a second
-// line - lands in the workflow's image name.
 func TestImagePrintsOnlyTheRepository(t *testing.T) {
 	p := writeConfig(t, t.TempDir(),
 		"name: svc\nteam: t\nruntime: go-service\nspec: false\n"+
@@ -40,10 +37,7 @@ func TestImagePrintsOnlyTheRepository(t *testing.T) {
 	}
 }
 
-// The image need not be named after the service: go-shlink-redirector
-// publishes ghcr.io/christopherscot/go-shlink-redirector while its
-// service name is shlink-redirector. Whatever config.yaml says is what
-// CI must push.
+// The service shlink-redirector publishes an image with a go- prefix.
 func TestImageReportsANameThatDoesNotMatchTheService(t *testing.T) {
 	p := writeConfig(t, t.TempDir(),
 		"name: shlink-redirector\nteam: t\nruntime: go-service\nspec: false\n"+
@@ -58,10 +52,7 @@ func TestImageReportsANameThatDoesNotMatchTheService(t *testing.T) {
 	}
 }
 
-// An empty images: input does not fail docker/metadata-action - it
-// produces no tags, and build-push-action then pushes nothing while the
-// job stays green. That is the same silent failure one step over, so
-// this has to die here rather than print an empty line.
+// CI needs both an error and empty stdout if the repository is missing.
 func TestImageRefusesWhenTheRepositoryIsUnset(t *testing.T) {
 	p := writeConfig(t, t.TempDir(),
 		"name: svc\nteam: t\nruntime: go-service\nspec: false\n")
@@ -76,9 +67,8 @@ func TestImageRefusesWhenTheRepositoryIsUnset(t *testing.T) {
 	}
 }
 
-// A rename is a SUPPORTED edit: change config.yaml and CI follows,
-// because CI reads this rather than a copy of it. This is the whole
-// point of the subcommand, so it is pinned.
+// A rename in config.yaml should reach the next build without regenerating the
+// workflow.
 func TestImageFollowsARenameInConfig(t *testing.T) {
 	dir := t.TempDir()
 	p := writeConfig(t, dir,
@@ -106,8 +96,6 @@ func TestImageFollowsARenameInConfig(t *testing.T) {
 	}
 }
 
-// An invalid config must fail loudly rather than print something the
-// workflow would then push to.
 func TestImageRefusesAnInvalidConfig(t *testing.T) {
 	p := writeConfig(t, t.TempDir(), "name: svc\nteam: t\nruntime: nonsense\n")
 	var out bytes.Buffer

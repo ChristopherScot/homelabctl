@@ -23,8 +23,8 @@ func TestInitLocksOnlyGeneratedDependencies(t *testing.T) {
 			log := filepath.Join(t.TempDir(), "commands")
 			t.Setenv("LOCK_TEST_LOG", log)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-			// Execute the real scaffold command path without fetching dependencies.
-			// The shell's cd still fails if init locks a client it never generated.
+			// Stub go and npm. The shell still has to cd into the client
+			// directory, so locking a missing client would fail.
 			for _, tool := range []string{"go", "npm"} {
 				body := "#!/bin/sh\nprintf '%s\\n' \"" + tool + " $*\" >> \"$LOCK_TEST_LOG\"\n"
 				if err := os.WriteFile(filepath.Join(bin, tool), []byte(body), 0o755); err != nil {

@@ -10,26 +10,19 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// Preflight compares a config against what is actually running, so a change
-// that would break a live service is refused at the command line rather
-// than discovered after it is applied.
-//
-// This exists because of a real incident: regenerating approvald's
-// manifests silently dropped three env vars the config did not declare, and
-// separately renamed its ServiceAccount while the Vault role still
-// authorized the old name. Both were invisible until the pod crashlooped.
-//
-// Every check is advisory when the cluster is unreachable - this must still
-// work offline, so a missing kubectl is "unknown", never "fine".
+// Finding describes a difference between the config and a live Deployment.
+// Regenerating approvald once dropped three environment variables and changed
+// the ServiceAccount while Vault still expected the old name.
 type Finding struct {
-	// Blocking findings would break a running service; others are warnings.
+	// Blocking makes render stop unless the caller passes --force.
 	Blocking bool
 	Message  string
 	Fix      string
 }
 
-// preflight reports what would change about a service that already exists.
-// An empty result means the change is additive or the service is new.
+// preflight compares the config with the live Deployment when available. A
+// failed cluster check returns an error so render can say it skipped
+// preflight. An empty result alone cannot confirm a first install.
 func preflight(c *config.Config) ([]Finding, error) {
 	if err := clusterReachable(); err != nil {
 		return nil, fmt.Errorf("cannot check live state: %w", err)
@@ -38,9 +31,8 @@ func preflight(c *config.Config) ([]Finding, error) {
 	var out []Finding
 	live, err := liveDeployment(c.Namespace, c.Name)
 	if err != nil || live == nil {
-		// Not found under this name. A rename puts the running service
-		// under the OLD name, so looking only here would report "new
-		// service" for exactly the change most likely to break something.
+		// A missing or unreadable Deployment can hide a rename. Look
+		// for the old name before treating this as a new service.
 		if others := otherDeployments(c.Namespace, c.Name); len(others) > 0 {
 			return []Finding{{
 				Blocking: true,
@@ -51,7 +43,7 @@ func preflight(c *config.Config) ([]Finding, error) {
 					"one running and the new one unauthorized",
 			}}, nil
 		}
-		// Genuinely nothing deployed: first install.
+		// A failed listing also leaves us with no names to compare.
 		return nil, nil
 	}
 
@@ -60,22 +52,20 @@ func preflight(c *config.Config) ([]Finding, error) {
 	return out, nil
 }
 
-// checkEnvDrift catches the failure that took approvald down: the config
-// declares fewer env vars than the running pod has, so regenerating drops
-// them and the service starts crashlooping on a missing variable.
+// checkEnvDrift flags environment variable names in the live Deployment that
+// are absent from the config. Treat PORT as declared because the renderer
+// normally supplies it.
 func checkEnvDrift(c *config.Config, live *liveState) []Finding {
 	declared := map[string]bool{"PORT": true}
 	for k := range c.Env {
 		declared[k] = true
 	}
-	// Secrets reach the pod through envFrom, so they are declared even
-	// though they never appear under `env:`. Without this, every service
-	// using `secrets:` is told its own secret keys are undeclared drift -
-	// and the advice, "add them under env:", would put them in plaintext.
+	// A variable can move from env to a Secret imported through envFrom.
+	// Avoid suggesting that the user put its value in config.yaml.
 	if c.Secrets != nil {
 		for _, k := range c.Secrets.Keys {
-			// The env var, not the Vault property: what the pod sees is
-			// what a live deployment can be compared against.
+			// Compare the environment name, which can differ from the
+			// Vault property.
 			declared[k.Env] = true
 		}
 	}
@@ -98,17 +88,14 @@ func checkEnvDrift(c *config.Config, live *liveState) []Finding {
 	}}
 }
 
-// checkServiceAccount catches an identity rename. The Vault role binds to a
-// ServiceAccount by name, and that binding lives outside Kubernetes - so
-// renaming here without rebinding there leaves the store unable to
-// authenticate, with the secret silently stale.
+// checkServiceAccount flags removal or renaming of a custom ServiceAccount.
+// Vault binds the role by name, so changing the Deployment alone can break
+// authentication.
 func checkServiceAccount(c *config.Config, live *liveState) []Finding {
-	// One source for the rule: config owns what identity a service runs
-	// as, so this cannot drift from what render emits.
 	want := c.ServiceAccountName()
 	got := live.ServiceAccount
 	if got == "default" {
-		got = "" // a pod with no SA set reports "default"
+		got = "" // treat the default account like an omitted field
 	}
 	if got == want {
 		return nil
@@ -122,7 +109,7 @@ func checkServiceAccount(c *config.Config, live *liveState) []Finding {
 		}}
 	}
 	if got == "" {
-		return nil // nothing to rename from
+		return nil // adding a custom account
 	}
 	return []Finding{{
 		Blocking: true,
@@ -140,11 +127,13 @@ type liveState struct {
 	ServiceAccount string
 }
 
+// liveDeployment reads explicit env names across containers. It does not
+// expand envFrom or fetch Secret values.
 func liveDeployment(namespace, name string) (*liveState, error) {
 	out, err := exec.Command("kubectl", "get", "deployment", name,
 		"-n", namespace, "-o", "json").Output()
 	if err != nil {
-		return nil, err // not deployed, or no access
+		return nil, err
 	}
 	var d struct {
 		Spec struct {
@@ -172,8 +161,8 @@ func liveDeployment(namespace, name string) (*liveState, error) {
 	return s, nil
 }
 
-// otherDeployments lists deployments in the namespace that are not the one
-// we expected, which is what a rename looks like from here.
+// otherDeployments lists names in the namespace except the expected one. A
+// failed kubectl call returns no names.
 func otherDeployments(namespace, except string) []string {
 	out, err := exec.Command("kubectl", "get", "deployments", "-n", namespace,
 		"-o", "jsonpath={range .items[*]}{.metadata.name}{\"\\n\"}{end}").Output()
@@ -189,9 +178,8 @@ func otherDeployments(namespace, except string) []string {
 	return names
 }
 
-// clusterReachable returns why the cluster cannot be reached, rather than
-// a bool - "kubectl is not installed" and "the API server is down" need
-// different fixes and a bool cannot tell them apart.
+// clusterReachable checks for kubectl before probing the cluster so the caller
+// can distinguish a missing tool from a failed request.
 func clusterReachable() error {
 	if _, err := exec.LookPath("kubectl"); err != nil {
 		return fmt.Errorf("kubectl not found on PATH: %w", err)
@@ -202,8 +190,7 @@ func clusterReachable() error {
 	return nil
 }
 
-// reportPreflight prints findings and reports whether any would break a
-// running service.
+// reportPreflight prints the findings and reports whether any block rendering.
 func reportPreflight(findings []Finding) bool {
 	var blocked bool
 	for _, f := range findings {
