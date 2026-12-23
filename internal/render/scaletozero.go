@@ -16,10 +16,6 @@ import (
 // changes to the Deployment and the Ingress.
 const ScaleToZeroFile = "scale-to-zero.yaml"
 
-// The cluster's KEDA HTTP add-on, as this service reaches it. One
-// namespace, so the addresses below and the NetworkPolicy check cannot
-// disagree about where the interceptor lives.
-//
 // These are the names the homelab repo's install gives the add-on
 // (app-of-apps/apps/keda.yaml: the keda-add-ons-http chart into the keda
 // namespace). Installing it elsewhere, or a chart that renames its
@@ -196,7 +192,7 @@ func encodeYAML(v any) string {
 
 // scaleToZeroHolds checks the rendered files - after patches and
 // overrides, as Argo will apply them - for what scale-to-zero depends on.
-func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]string) error {
+func scaleToZeroHolds(c *config.Config, out []Output) error {
 	if c.ScaleToZero == nil {
 		return nil
 	}
@@ -212,10 +208,7 @@ func scaleToZeroHolds(c *config.Config, out []Output, manifests map[string]strin
 			"the ScaledObject owns the count, and Argo's selfHeal would reset it on every sync, so the service would never sleep.\n"+
 			"set the most it wakes up to with replicas in config.yaml instead", *d.Spec.Replicas)
 	}
-	if err := ingressWakes(c, out); err != nil {
-		return err
-	}
-	return interceptorAdmitted(c, d.Spec.Template.Metadata.Labels, manifests)
+	return ingressWakes(c, out)
 }
 
 // takesNoAdjustment refuses a patch or override aimed at
@@ -362,11 +355,6 @@ type appliedDeployment struct {
 	} `yaml:"metadata"`
 	Spec struct {
 		Replicas *int `yaml:"replicas"`
-		Template struct {
-			Metadata struct {
-				Labels map[string]string `yaml:"labels"`
-			} `yaml:"metadata"`
-		} `yaml:"template"`
 	} `yaml:"spec"`
 }
 
@@ -424,197 +412,4 @@ func eachDocument(body string, fn func(apiVersion, kind string, doc *yaml.Node) 
 			return err
 		}
 	}
-}
-
-// interceptorAdmitted refuses a NetworkPolicy among the service's own
-// manifests that would refuse the interceptor.
-//
-// With the Ingress pointed at the interceptor, every request reaches the
-// pod from the keda namespace rather than from nginx. A policy that
-// admits only nginx then refuses all of them, and that reads as the app
-// being down while every manifest applies cleanly.
-//
-// NetworkPolicies are additive, so one policy admitting the interceptor
-// is enough, and a service none of these policies selects passes.
-//
-// Only the policies listed under manifests are visible here. One applied
-// from elsewhere - a namespace-wide default deny from another repo, say -
-// can still refuse the interceptor, and render cannot know.
-//
-// pod is the labels the pods will carry, from the Deployment as applied.
-func interceptorAdmitted(c *config.Config, pod map[string]string, manifests map[string]string) error {
-	var refusing []string
-	for _, name := range c.Manifests {
-		policies, err := networkPolicies(manifests[name])
-		if err != nil {
-			return fmt.Errorf("manifest %s: %w", name, err)
-		}
-		for _, p := range policies {
-			if !p.governsIngressTo(pod, c.Namespace) {
-				continue
-			}
-			if p.admitsInterceptor(c.Port) {
-				return nil
-			}
-			refusing = append(refusing, fmt.Sprintf("%s (in %s)", p.Metadata.Name, name))
-		}
-	}
-	if len(refusing) == 0 {
-		return nil
-	}
-	return fmt.Errorf("scaleToZero: NetworkPolicy %s selects this service's pods but does not admit "+
-		"the %s namespace on port %d.\nwoken requests arrive from the KEDA interceptor there, not from nginx, "+
-		"so every one would be refused.\nadd a from: entry with namespaceSelector.matchLabels "+
-		"kubernetes.io/metadata.name: %s",
-		strings.Join(refusing, ", "), kedaNamespace, c.Port, kedaNamespace)
-}
-
-// networkPolicy is the part of a NetworkPolicy that decides whether the
-// interceptor may reach a pod.
-type networkPolicy struct {
-	Metadata struct {
-		Name      string `yaml:"name"`
-		Namespace string `yaml:"namespace"`
-	} `yaml:"metadata"`
-	Spec struct {
-		PodSelector labelSelector `yaml:"podSelector"`
-		PolicyTypes []string      `yaml:"policyTypes"`
-		Ingress     []struct {
-			From []struct {
-				NamespaceSelector *labelSelector `yaml:"namespaceSelector"`
-				PodSelector       *labelSelector `yaml:"podSelector"`
-				IPBlock           any            `yaml:"ipBlock"`
-			} `yaml:"from"`
-			Ports []struct {
-				Protocol string `yaml:"protocol"`
-				Port     any    `yaml:"port"`
-				EndPort  int    `yaml:"endPort"`
-			} `yaml:"ports"`
-		} `yaml:"ingress"`
-	} `yaml:"spec"`
-}
-
-type labelSelector struct {
-	MatchLabels      map[string]string `yaml:"matchLabels"`
-	MatchExpressions []struct {
-		Key      string   `yaml:"key"`
-		Operator string   `yaml:"operator"`
-		Values   []string `yaml:"values"`
-	} `yaml:"matchExpressions"`
-}
-
-// networkPolicies reads the NetworkPolicies in one manifest file.
-//
-// Only networking.k8s.io/v1 counts. Any other document is read no further
-// than its apiVersion and kind: a custom resource's spec may have an
-// ingress field of a different shape, and another engine's NetworkPolicy
-// (Calico's projectcalico.org, say) would decode as a rule with no from:
-// and pass for one that admits everything.
-func networkPolicies(body string) ([]networkPolicy, error) {
-	var out []networkPolicy
-	err := eachDocument(body, func(apiVersion, kind string, doc *yaml.Node) error {
-		if apiVersion != "networking.k8s.io/v1" || kind != "NetworkPolicy" {
-			return nil
-		}
-		var p networkPolicy
-		if err := doc.Decode(&p); err != nil {
-			return fmt.Errorf("NetworkPolicy does not parse: %w", err)
-		}
-		out = append(out, p)
-		return nil
-	})
-	return out, err
-}
-
-// governsIngressTo reports whether the policy restricts traffic INTO a
-// pod with these labels.
-func (p networkPolicy) governsIngressTo(pod map[string]string, namespace string) bool {
-	if p.Metadata.Namespace != "" && p.Metadata.Namespace != namespace {
-		return false
-	}
-	if !p.Spec.PodSelector.matches(pod) {
-		return false
-	}
-	// Kubernetes' default when policyTypes is omitted always includes
-	// Ingress.
-	return len(p.Spec.PolicyTypes) == 0 || slices.Contains(p.Spec.PolicyTypes, "Ingress")
-}
-
-// admitsInterceptor reports whether some ingress rule lets the keda
-// namespace reach port.
-//
-// Only what can be known from here counts. A peer that narrows the keda
-// namespace by pod labels, or admits by IP block, may well cover the
-// interceptor - but its labels and addresses are the add-on's, so this
-// cannot tell, and says so rather than guessing yes.
-func (p networkPolicy) admitsInterceptor(port int) bool {
-	kedaLabels := map[string]string{"kubernetes.io/metadata.name": kedaNamespace}
-	for _, rule := range p.Spec.Ingress {
-		from := len(rule.From) == 0
-		for _, peer := range rule.From {
-			if peer.NamespaceSelector != nil && peer.NamespaceSelector.matches(kedaLabels) &&
-				(peer.PodSelector == nil || peer.PodSelector.empty()) && peer.IPBlock == nil {
-				from = true
-			}
-		}
-		if !from {
-			continue
-		}
-		if len(rule.Ports) == 0 {
-			return true
-		}
-		for _, rp := range rule.Ports {
-			if rp.Protocol != "" && rp.Protocol != "TCP" {
-				continue
-			}
-			switch n := rp.Port.(type) {
-			case nil:
-				return true
-			case int:
-				if n == port || (rp.EndPort != 0 && n <= port && port <= rp.EndPort) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func (s labelSelector) empty() bool {
-	return len(s.MatchLabels) == 0 && len(s.MatchExpressions) == 0
-}
-
-// matches is a Kubernetes label selector: every label and every
-// expression must hold, and an empty selector matches everything.
-func (s labelSelector) matches(labels map[string]string) bool {
-	for k, v := range s.MatchLabels {
-		if labels[k] != v {
-			return false
-		}
-	}
-	for _, e := range s.MatchExpressions {
-		v, has := labels[e.Key]
-		in := slices.Contains(e.Values, v)
-		switch e.Operator {
-		case "In":
-			if !has || !in {
-				return false
-			}
-		case "NotIn":
-			if has && in {
-				return false
-			}
-		case "Exists":
-			if !has {
-				return false
-			}
-		case "DoesNotExist":
-			if has {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
 }
