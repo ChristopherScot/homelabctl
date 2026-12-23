@@ -111,8 +111,8 @@ in the package that imports them. For generated clients, edit
 because `homelabctl regen` replaces the client's `package.json`.
 
 After `homelabctl regen` in the Go service, run `make client` in
-`services/web`. Both `npm run dev` and `npm run dev:fast` watch the
-compiled files in `dist/`. Regeneration alone leaves those files stale.
+`services/web` to rebuild `services/hello/clients/ts/dist/`. Both
+`npm run dev` and `npm run dev:fast` pick up the rebuilt client.
 
 If a watcher still serves old code, remove `resolve.preserveSymlinks: true`
 from older Vite configs and `--preserve-symlinks` from Node scripts.
