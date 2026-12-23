@@ -14,34 +14,17 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// status answers "is the thing I pushed actually running", which no
-// other command can.
-//
-// `check` validates files and `diff` compares rendered output to what is
-// committed - both answer questions about the repo, and both pass for a
-// service that Argo is refusing to sync. The API server is the only
-// thing that can validate a hand-written CNPG Cluster, because it is the
-// only thing that knows the CRD; when it rejects one, the failure lands
-// on the Argo Application and nothing in the service repo mentions it.
-//
-// Deliberately NOT a CI step. Two reasons, either of them sufficient:
-// the cluster is LAN-only, so a GitHub runner cannot reach the API
-// server or Argo at all; and CI runs before merge while a SyncError
-// only exists after Argo has tried to apply the manifest. A pre-merge
-// check cannot see a post-merge failure. Putting this in the workflow
-// would produce a step that passes because it reached nothing - the
-// same shape as a green check on the wrong artifact.
 func statusCmd() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "what Argo says about this service in the cluster",
-		Long: "Reads the Argo Application for this service and reports sync state,\n" +
-			"health, and any conditions - which is where a manifest the API\n" +
-			"server rejected shows up.\n\n" +
-			"--all reports every service in this repository, which is what you\n" +
-			"want after a change that touches more than one.\n\n" +
-			"Needs cluster access, so it is a local command rather than a CI step.",
+		Short: "show Argo CD sync and health for a service",
+		Long: "Read the service's Argo CD Application with kubectl. Show sync status,\n" +
+			"health and any conditions. Resource details can identify a manifest\n" +
+			"the API server rejected.\n\n" +
+			"Use --all to check services in the current Git repository.\n" +
+			"The command needs cluster access and exits with an error for an\n" +
+			"Application with conditions, Degraded health or OutOfSync status.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if all {
@@ -59,16 +42,14 @@ func statusCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false,
-		"report every service in this repository, not just this one")
+		"check all services in this repository")
 	return cmd
 }
 
-// argoApp is an Application as kubectl returns it.
 type argoApp struct {
 	Status argoStatus `json:"status"`
 }
 
-// argoStatus is the part of an Application's status worth reporting.
 type argoStatus struct {
 	Conditions []struct {
 		Type    string `json:"type"`
@@ -85,10 +66,6 @@ type argoStatus struct {
 		Phase   string `json:"phase"`
 		Message string `json:"message"`
 	} `json:"operationState"`
-	// Per-resource state, which is where a hand-written manifest shows
-	// up: a CNPG Cluster from manifests/ is not its own Application, it
-	// is a resource inside this one. Without it, a database that failed
-	// to apply reads only as "the service is Degraded".
 	Resources []struct {
 		Kind   string `json:"kind"`
 		Name   string `json:"name"`
@@ -100,18 +77,7 @@ type argoStatus struct {
 	} `json:"resources"`
 }
 
-// runStatusAll reports every deployable service in THIS repository.
-//
-// Scoped to the repo, not to the cluster. Selecting on the ApplicationSet's
-// `team` label would report every service this tool manages anywhere -
-// standing in the pokemon repo would print approvald and
-// shlink-redirector too, which is not what "my stack" means to anyone.
-//
-// Found by walking for config.yaml from the repository root, so a
-// monorepo reports each of its services and a single-service repo
-// reports the one. A directory without a config.yaml is not a service:
-// pokedex-cli and pokedex-tui are published binaries, not Argo
-// Applications, and they correctly do not appear.
+// Selecting by team would also include services from other repositories.
 func runStatusAll(w io.Writer) error {
 	root := repoRoot()
 	if root == "" {
@@ -145,10 +111,6 @@ func runStatusAll(w io.Writer) error {
 	return nil
 }
 
-// serviceConfigs finds every service config under root.
-//
-// Skips .git and node_modules rather than walking them: both are large
-// and neither contains a service.
 func serviceConfigs(root string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -184,8 +146,8 @@ func runStatus(w io.Writer, name string) error {
 	return report(w, name, app)
 }
 
-// report prints an Application's state, separated from fetching it so a
-// test can feed it the shapes Argo actually produces.
+// report returns an error for Application conditions, Degraded health or
+// OutOfSync status.
 func report(w io.Writer, name string, app argoApp) error {
 	s := app.Status
 	fmt.Fprintf(w, "%s: %s / %s\n", name, s.Sync.Status, s.Health.Status)
@@ -198,9 +160,7 @@ func report(w io.Writer, name string, app argoApp) error {
 			strings.TrimSpace(s.OperationState.Message))
 	}
 
-	// Any resource that is not fine, named. Healthy ones are omitted:
-	// listing every Service and Deployment on every run buries the one
-	// line that matters.
+	// Progressing alone is normal during rollout.
 	for _, r := range s.Resources {
 		bad := r.Status != "" && r.Status != "Synced"
 		if h := r.Health.Status; h != "" && h != "Healthy" && h != "Progressing" {
@@ -219,7 +179,6 @@ func report(w io.Writer, name string, app argoApp) error {
 		}
 	}
 
-	// Conditions last, because they are the reason to run this.
 	for _, c := range s.Conditions {
 		fmt.Fprintf(w, "\n%s: %s\n", c.Type, strings.TrimSpace(c.Message))
 	}
@@ -229,8 +188,6 @@ func report(w io.Writer, name string, app argoApp) error {
 	return nil
 }
 
-// shortRev trims a commit sha to something readable, leaving anything
-// that is not one alone.
 func shortRev(rev string) string {
 	if len(rev) == 40 && !strings.ContainsAny(rev, "./") {
 		return rev[:7]

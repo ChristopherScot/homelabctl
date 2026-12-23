@@ -1,14 +1,7 @@
 package main
 
-// Tests for homelabctl itself, as opposed to scaffold_test.go, which holds
-// the tests every go-cli starts with. Keeping the two apart is what makes
-// drift from the template visible: if scaffold_test.go stops matching what
-// `init` generates, this repo has fallen behind its own runtime.
-
 import "testing"
 
-// The root wires every subcommand; if one is dropped the CLI still compiles
-// and the command silently disappears.
 func TestRootHasExpectedCommands(t *testing.T) {
 	want := map[string]bool{
 		"init": false, "render": false, "check": false,
@@ -26,9 +19,8 @@ func TestRootHasExpectedCommands(t *testing.T) {
 	}
 }
 
-// Cobra builds its completion command during Execute, so `install` has to
-// be attached after forcing it into existence. If that ordering regresses
-// the subcommand silently disappears.
+// Cobra normally creates completion during Execute. We need it earlier to
+// register install.
 func TestCompletionInstallIsWired(t *testing.T) {
 	for _, c := range rootCmd().Commands() {
 		if c.Name() != "completion" {

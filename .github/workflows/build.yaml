@@ -1,7 +1,3 @@
-# Cross-compiles and publishes release assets, named to match what the
-# generated `update` command looks for. Triggered by a VERSION change so a
-# release is deliberate - but tests run on every push and PR, or a CLI repo
-# would only ever be tested at release time.
 name: homelabctl
 
 on:
@@ -23,30 +19,15 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      # The TypeScript client's tests run under `node --test` with
-      # node stripping the types itself, so the test job needs a node
-      # and needs it to be a known one. Without this step it ran on
-      # whatever the runner image happened to ship, which is not a
-      # version anything here declares - and an older runtime reported
-      # five tests as "cancelled" with zero failures, which reads as a
-      # harness bug rather than a toolchain mismatch.
-      #
-      # 24 because that is the floor the generated services declare in
-      # their own package.json, so this tests what they run.
+      # Run client build tests on the starter's minimum Node version.
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
 
-      # make test, not the commands themselves: the Makefile says it
-      # runs "what CI runs", and that is only true if this IS it. This
-      # repo generates that Makefile for every other service, so it is
-      # the last place that should be running its own private copy of
-      # the commands.
       - name: Test
         run: make test
 
   release:
-    # Only when VERSION changed, and only from main.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
@@ -55,29 +36,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # grep -qx against the full path. A bare `VERSION` never matches
-      # in a monorepo, where the file is services/<name>/VERSION - so the
-      # gate stayed closed forever and no release could be cut, silently,
-      # because a gate that does not open looks the same as a commit that
-      # did not bump the version.
-      # Ask GitHub whether this version is already released, instead of
-      # predicting from git history whether it ought to be. The old gate
-      # could not open on a first commit (HEAD~1 does not resolve) or on a
-      # workflow_dispatch run, and both failed silently - a gate that does
-      # not open looks exactly like a commit that did not bump the version.
-      # This is how Clever's wag does it: attempt the release, treat
-      # "already exists" as success.
+      # Checking GitHub lets us retry a failed release without bumping
+      # VERSION.
       - name: Release unless this version is already published
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(head -n1 VERSION)
-          # Only a definite 404 means "not released yet". An auth failure
-          # or any other API error also exits non-zero, and treating those
-          # as not-found would re-release an existing version - which
-          # softprops/action-gh-release would silently apply as an UPDATE,
-          # overwriting published assets under a tag people installed.
+          # The release action can overwrite assets. Only "Not Found" permits
+          # a new release.
           if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$version" 2>&1); then
             echo "release already exists for $version"
             go=false
@@ -98,10 +66,8 @@ jobs:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
-      # Asset names must match what `homelabctl update` looks for:
-      # homelabctl_<goos>_<goarch>.tar.gz containing the bare binary.
-      # Version is injected here; without it a released binary reports
-      # "dev" and refuses to update itself.
+      # The updater expects the binary at the archive root. It skips dev
+      # builds.
       - name: Cross-compile
         if: steps.gate.outputs.go == 'true'
         run: |

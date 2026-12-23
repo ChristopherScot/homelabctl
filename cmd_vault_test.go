@@ -7,12 +7,8 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// A policy must never grant more than the service declared. Truncating the
-// path to its first segment meant `shared/myapp/config` granted read on
-// kv/data/shared/* - every service filed under that prefix.
-// Validate refuses a leading or trailing slash now, so the renderer's
-// own trimming is defence in depth rather than the only guard. Tested
-// directly, since a config carrying one no longer loads.
+// Load rejects these slashes, so call vaultPolicy with a Config built in Go to
+// exercise its own trimming.
 func TestPolicyTrimsSlashesItIsHandedAnyway(t *testing.T) {
 	c := &config.Config{Name: "svc", Team: "t", Runtime: "go-service", Port: 3000,
 		Secrets: &config.Secrets{VaultPath: "/leading/slash/", Keys: config.EnvKeys("K")}}
@@ -49,8 +45,6 @@ func TestPolicyNeverGrantsAnAncestorPath(t *testing.T) {
 	}
 }
 
-// The role must bind only this service's own ServiceAccount in its own
-// namespace; a wider binding lets another pod assume it.
 func TestRoleBindsOnlyItsOwnServiceAccount(t *testing.T) {
 	c := &config.Config{Name: "svc", Namespace: "svc-ns", Team: "t",
 		Runtime: "go-service", Port: 3000,
@@ -73,12 +67,6 @@ func TestRoleBindsOnlyItsOwnServiceAccount(t *testing.T) {
 	}
 }
 
-// The policy has to cover every path the keys name, not just vaultPath.
-//
-// Without this, a key reading `ntfy/config` renders an ExternalSecret
-// asking Vault for a path the role cannot read: the manifests apply
-// cleanly, ESO never syncs, and the pod starts without the variable -
-// the exact silent failure the secrets block exists to prevent.
 func TestVaultPolicyCoversEveryPathTheKeysName(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "ddns", "t", "go-service"
@@ -100,7 +88,6 @@ func TestVaultPolicyCoversEveryPathTheKeysName(t *testing.T) {
 	}
 }
 
-// A path named by two keys is granted once, not twice.
 func TestVaultPolicyDoesNotRepeatAPath(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "a", "t", "go-service"
@@ -116,8 +103,6 @@ func TestVaultPolicyDoesNotRepeatAPath(t *testing.T) {
 	}
 }
 
-// A service with no cross-path keys gets exactly the policy it got
-// before this feature existed.
 func TestVaultPolicyIsUnchangedWithoutCrossPathKeys(t *testing.T) {
 	c := config.Defaults()
 	c.Name, c.Team, c.Runtime = "a", "t", "go-service"

@@ -11,17 +11,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The Vault role a service needs is fully determined by its config: the
-// policy reads its own kv path, and the role binds its own ServiceAccount
-// in its own namespace. Nothing about it needs a human to retype it into a
-// bash array in another repo - which is a step that gets skipped, and then
-// the SecretStore references a role that does not exist.
 func vaultCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "vault",
 		Short: "print or apply the Vault policy and role a service needs",
-		Long: "Derives the Vault policy and Kubernetes auth role from the service's\n" +
-			"config. Prints them by default; --apply writes them to Vault.",
+		Long: "Preview Vault CLI commands for the secrets in config.yaml.\n" +
+			"With --apply, write the policy and role to Vault and verify the role.",
 		Args: cobra.NoArgs,
 	}
 	var apply bool
@@ -47,10 +42,8 @@ func vaultCmd() *cobra.Command {
 	return cmd
 }
 
-// vaultPolicy grants read on the paths this service's keys actually name
-// and nothing else, matching the convention in
-// bootstrap/vault-policies.sh: compromising one pod must not expose
-// another app's secrets.
+// vaultPolicy grants data reads and metadata reads and listings at each path
+// and its descendants.
 func vaultPolicy(c *config.Config) string {
 	var b strings.Builder
 	for _, base := range vaultPolicyPaths(c) {
@@ -71,19 +64,8 @@ path "kv/metadata/%s/*" {
 	return b.String()
 }
 
-// vaultPolicyPaths lists every kv path this service reads: its own
-// vaultPath, plus any a key names explicitly.
-//
-// The per-key paths have to be here. A key reading `ntfy/config` renders
-// an ExternalSecret asking Vault for it, and a policy covering only
-// vaultPath means Vault refuses - the manifests apply cleanly, ESO never
-// syncs, and the pod starts without the variable. That is the failure
-// mode the whole secrets block exists to make impossible, so the policy
-// is derived from the same keys the ExternalSecret is.
-//
-// Each path is granted exactly as declared, never an ancestor:
-// truncating `shared/myapp/config` to its first segment would grant read
-// on every service filed under `shared/`.
+// List each Vault path separately. Granting a common parent such as shared/
+// could expose another service's credentials.
 func vaultPolicyPaths(c *config.Config) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -103,9 +85,6 @@ func vaultPolicyPaths(c *config.Config) []string {
 	return out
 }
 
-// serviceRole is the single definition of the role this service needs.
-// vaultCommands prints it and applyVault writes it, so the preview cannot
-// drift from what actually lands in Vault.
 func serviceRole(c *config.Config) vault.Role {
 	return vault.Role{
 		ServiceAccounts: []string{c.ServiceAccountName()},
@@ -115,12 +94,10 @@ func serviceRole(c *config.Config) vault.Role {
 	}
 }
 
-// vaultCommands renders what --apply would run, so it can be reviewed,
-// pasted, or committed before anything touches Vault.
 func vaultCommands(c *config.Config) string {
 	r := serviceRole(c)
-	return fmt.Sprintf(`# Vault policy and role for %s, derived from its config.
-# Apply with: homelabctl vault --apply
+	return fmt.Sprintf(`# Vault policy and Kubernetes auth role for %s.
+# Run homelabctl vault --apply to write both and verify the role.
 
 vault policy write %s - <<'POLICY'
 %sPOLICY
@@ -135,9 +112,6 @@ vault write auth/kubernetes/role/%s \
 		strings.Join(r.Policies, ","), fmt.Sprintf("%ds", r.TTLSeconds))
 }
 
-// applyVault writes the policy and role over Vault's HTTP API. Both are
-// replace-on-write, so this is idempotent: running it twice leaves the
-// same state as running it once.
 func applyVault(c *config.Config) error {
 	token, err := vault.Token()
 	if err != nil {
@@ -159,12 +133,8 @@ func applyVault(c *config.Config) error {
 		return err
 	}
 
-	// Read it back rather than trusting the write. Vault accepts a role
-	// and normalises it - a TTL sent as a duration comes back as
-	// seconds - so "no error" does not mean "what the config asked for".
-	// This is also the only thing that would notice a policy name the
-	// role does not actually carry, which is how a pod ends up
-	// authenticating successfully and still being denied every read.
+	// A role can authenticate a pod without granting it access to the
+	// required secrets.
 	got, err := cl.ReadRole(ctx, c.VaultRoleName())
 	if err != nil {
 		return fmt.Errorf("role was written but could not be read back: %w", err)
@@ -180,8 +150,6 @@ func applyVault(c *config.Config) error {
 	return nil
 }
 
-// roleDiff reports how a role in Vault differs from what the config
-// asks for, as lines a person can act on. Empty means they agree.
 func roleDiff(want, got vault.Role) string {
 	var b strings.Builder
 	cmp := func(field string, w, g []string) {

@@ -9,10 +9,6 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// A tool that operates on a repo should work anywhere inside it.
-// Commands read "config.yaml" relative to the working directory, so
-// `homelabctl render` from api/ failed with "open config.yaml: no such
-// file or directory" - about a file that exists two directories up.
 func TestFindConfigWalksUp(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, configName), []byte("name: svc\n"), 0o644); err != nil {
@@ -33,7 +29,7 @@ func TestFindConfigWalksUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("findConfig from a subdirectory: %v", err)
 	}
-	// Compare resolved paths: a temp dir is behind a symlink on macOS.
+	// macOS can reach the same temporary directory through a symlink.
 	gotReal, _ := filepath.EvalSymlinks(got)
 	wantReal, _ := filepath.EvalSymlinks(filepath.Join(root, configName))
 	if gotReal != wantReal {
@@ -41,9 +37,6 @@ func TestFindConfigWalksUp(t *testing.T) {
 	}
 }
 
-// The walk stops at a repository boundary. Continuing to / would find an
-// unrelated config.yaml in a home directory and act on the wrong
-// service - a wrong answer being worse than no answer.
 func TestFindConfigStopsAtTheRepoRoot(t *testing.T) {
 	outer := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outer, configName), []byte("name: wrong\n"), 0o644); err != nil {
@@ -65,8 +58,6 @@ func TestFindConfigStopsAtTheRepoRoot(t *testing.T) {
 	}
 }
 
-// With nothing to find, the error says what to do rather than naming a
-// file that was never going to be there.
 func TestFindConfigExplainsItself(t *testing.T) {
 	dir := t.TempDir()
 	wd, _ := os.Getwd()
@@ -86,9 +77,6 @@ func TestFindConfigExplainsItself(t *testing.T) {
 	}
 }
 
-// A monorepo holds several services, so walking up has to stop at the
-// nearest one. Finding the repo root's config - or another service's -
-// would act on the wrong thing while appearing to work.
 func TestFindConfigPicksTheNearestServiceInAMonorepo(t *testing.T) {
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
@@ -127,8 +115,6 @@ func TestFindConfigPicksTheNearestServiceInAMonorepo(t *testing.T) {
 		}
 	}
 
-	// The repo root is not a service. Answering with some service's
-	// config would be worse than refusing.
 	if err := os.Chdir(repo); err != nil {
 		t.Fatal(err)
 	}
@@ -137,11 +123,6 @@ func TestFindConfigPicksTheNearestServiceInAMonorepo(t *testing.T) {
 	}
 }
 
-// --parent-repo puts a service at the monorepo's root, wherever it was
-// run from. It used to ask whether the WORKING DIRECTORY's basename was
-// the repo name, which is only true in the root: from services/alpha
-// the answer was no, so init descended and wrote
-// services/alpha/<repo>/services/<name>.
 func TestRepoRootIsFoundFromAnySubdirectory(t *testing.T) {
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
@@ -167,8 +148,6 @@ func TestRepoRootIsFoundFromAnySubdirectory(t *testing.T) {
 	}
 }
 
-// Outside a repository there is no root, and the caller falls back to
-// treating --parent-repo as a directory to create.
 func TestRepoRootIsEmptyOutsideARepository(t *testing.T) {
 	dir := t.TempDir()
 	wd, _ := os.Getwd()
@@ -181,13 +160,6 @@ func TestRepoRootIsEmptyOutsideARepository(t *testing.T) {
 	}
 }
 
-// One layout decision, one place.
-//
-// The deploy/<name>/ layout was spelled in seven places - render, diff,
-// init (twice), gitSource, check and status - and they agreed only by
-// coincidence: gitSource computed <git-prefix>/deploy while render
-// wrote <config-dir>/deploy/<name>, which coincide only because the
-// config sits at the git prefix.
 func TestDeployDirIsOnePlace(t *testing.T) {
 	c := config.Defaults()
 	c.Name = "svc"
@@ -198,7 +170,6 @@ func TestDeployDirIsOnePlace(t *testing.T) {
 		t.Errorf("deployDir = %q, want %q", got, want)
 	}
 
-	// A single-service repo: the config is at the root.
 	got = deployDir("config.yaml", &c)
 	want = filepath.Join(DeployDirName, "svc")
 	if got != want {
@@ -206,11 +177,6 @@ func TestDeployDirIsOnePlace(t *testing.T) {
 	}
 }
 
-// The literal must not creep back into the commands.
-//
-// Each copy is a chance for two of them to disagree about where a
-// service's manifests are, which is how `check` ended up with a 24-line
-// heuristic that SEARCHED for the directory the others constructed.
 func TestDeployLayoutIsNotRespelled(t *testing.T) {
 	for _, f := range []string{
 		"cmd_render.go", "cmd_diff.go", "cmd_init.go", "cmd_check.go", "cmd_status.go",

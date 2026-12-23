@@ -9,28 +9,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// completionInstallCmd appends the completion hook to a shell rc file.
-// Cobra ships a `completion` command that PRINTS a script, which still
-// leaves the user to work out where it goes; this does the last step.
-//
-// Idempotent: it looks for the line before appending, so running it twice
-// does not duplicate it.
 func completionInstallCmd(binary string) *cobra.Command {
 	var file string
 	cmd := &cobra.Command{
-		Use:   "install [bash|zsh|fish]",
-		Short: "add shell completion to your shell config",
-		// OnlyValidArgs so an unsupported shell is a usage error rather
-		// than something the switch below has to restate.
+		Use:       "install [bash|zsh|fish]",
+		Short:     "install Bash or Zsh completion, or show the fish setup command",
 		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 		ValidArgs: []string{"bash", "zsh", "fish"},
 		RunE: func(_ *cobra.Command, args []string) error {
 			return installCompletion(binary, args[0], file)
 		},
 	}
-	// Plenty of setups do not use ~/.zshrc - a sourced fragment,
-	// ~/.zprofile, or $ZDOTDIR elsewhere - so let the caller say where.
-	cmd.Flags().StringVar(&file, "file", "", "append to this file instead of the shell's default rc")
+	// A custom ZDOTDIR can put .zshrc outside the home directory.
+	cmd.Flags().StringVar(&file, "file", "", "shell startup file (fish uses only its directory)")
 	return cmd
 }
 
@@ -49,7 +40,7 @@ func installCompletion(binary, shell, file string) error {
 		rc = filepath.Join(home, ".bashrc")
 		line = fmt.Sprintf("source <(%s completion bash)", binary)
 	case "fish":
-		// fish autoloads from this directory, so there is no rc line.
+		// fish loads scripts from its completions directory.
 		dir := filepath.Join(home, ".config", "fish", "completions")
 		if file != "" {
 			dir = filepath.Dir(file)

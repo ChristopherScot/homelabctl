@@ -20,30 +20,24 @@ import (
 
 var changeme = regexp.MustCompile(`CHANGEME`)
 
-// runCheck turns the deploy failures that are otherwise silent into a red
-// build. Each of these presented as Synced/Healthy with nothing shipping.
 func checkCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "check [dir]",
-		Short: "fail on deploy misconfigurations that are otherwise silent",
-		Long: `Fail on deploy misconfigurations that Argo would otherwise report
-Synced/Healthy while nothing ships. Catches an ESO API version that
-no longer matches what the cluster serves, a kustomization.yaml that
-references a missing file, and an OpenAPI spec whose generated
-clients have fallen behind.`,
+		Short: "check deploy manifests and the API spec",
+		Long: `Check kustomization.yaml for missing, duplicate or unlisted resources.
+Scan generated YAML for syntax errors, CHANGEME placeholders and
+image tags that look like abbreviated Git hashes. If kubectl lists
+External Secrets resources, check the renderer's API version.
+
+Run from the service directory to check openapi.yml. Go services also
+check version fields in existing clients. A directory argument changes
+where check looks for manifests. It still reads the spec in the current
+directory.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			// An explicit directory wins; `check deploy` is in every
-			// generated workflow and has to keep working.
 			if len(args) > 0 {
 				return runCheck(args[0])
 			}
-			// Otherwise ASK where the manifests are rather than
-			// searching for them. manifestDir probes subdirectories for
-			// a kustomization.yaml and silently returns its input on
-			// three different failure paths - including "two candidates
-			// found", which is an ordinary monorepo. It exists only
-			// because check had no way to ask.
 			cfgPath, err := findConfig()
 			if err != nil {
 				return err
@@ -57,16 +51,8 @@ clients have fallen behind.`,
 	}
 }
 
-// manifestDir finds where the manifests actually are.
-//
-// `render --out deploy` writes to deploy/<service>/, so that the
-// directory name matches the path the app occupies in the homelab repo
-// and the copy is a plain `cp -r`. check used to look in deploy/ itself
-// and reported a missing kustomization.yaml for every service - a
-// failure whose message named a real hazard that was not happening.
-//
-// One subdirectory holding a kustomization.yaml is that layout; anything
-// else is the flat one, and the caller's directory stands.
+// manifestDir descends only if exactly one child contains kustomization.yaml.
+// Otherwise it returns dir.
 func manifestDir(dir string) string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -81,8 +67,6 @@ func manifestDir(dir string) string {
 			continue
 		}
 		if found != "" {
-			// Several: ambiguous, so check what the caller named rather
-			// than guessing which service is the subject.
 			return dir
 		}
 		found = filepath.Join(dir, e.Name())
@@ -93,30 +77,17 @@ func manifestDir(dir string) string {
 	return dir
 }
 
-// checkESOVersion compares the External Secrets API these manifests
-// declare against what the cluster actually serves.
-//
-// Every service shares one apiVersion, so an ESO upgrade that drops it
-// breaks all of them at once - and quietly: the ExternalSecret stops
-// refreshing while the Secret it already created lingers, so pods keep
-// running on credentials nobody is renewing. This turns that into a
-// message before the manifests are applied.
-//
-// A cluster that cannot be reached is not a failure. This runs in CI,
-// which has no kubeconfig, and a check that cannot run should not be
-// the reason a build goes red.
+// An unsupported External Secrets API can stop rotation while pods keep using
+// the old Secret. Skip discovery when kubectl has no results so CI can run
+// offline.
 func checkESOVersion(add func(string, ...any)) {
-	// -o name omits the version, which is the thing being compared.
-	// The APIVERSION column carries it.
 	out, err := exec.Command("kubectl", "api-resources",
 		"--api-group=external-secrets.io",
 		"--no-headers", "-o", "wide").Output()
 	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
-		return // no cluster, or no ESO in it: nothing to compare against
+		return
 	}
-	// Field-wise, not Contains: "external-secrets.io/v1" is a prefix of
-	// "external-secrets.io/v1beta1", so a substring test reports a match
-	// for a version the cluster does not serve.
+	// Match whole fields so v1 cannot match v1beta1.
 	for _, line := range strings.Split(string(out), "\n") {
 		for _, f := range strings.Fields(line) {
 			if f == render.ESOAPIVersion {
@@ -129,15 +100,6 @@ func checkESOVersion(add func(string, ...any)) {
 		"re-rendering every service", render.ESOAPIVersion)
 }
 
-// manifestFiles lists every manifest under dir, at any depth, as paths
-// relative to dir.
-//
-// Recursive because hand-written manifests render into a manifests/
-// subdirectory now. Both loops here used to call ReadDir and skip
-// entries with IsDir, so moving those files out of the deploy root took
-// them out of check's sight entirely: an orphaned manifest went
-// unreported and a CHANGEME placeholder passed. The change that made
-// collisions impossible quietly disabled the validation.
 func manifestFiles(dir string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -158,41 +120,18 @@ func manifestFiles(dir string) ([]string, error) {
 	return out, err
 }
 
-// isYAML reports whether a filename is a manifest this should read.
-//
-// Both spellings: a file named db.yml is copied into deploy/ and listed
-// in resources: exactly like db.yaml, and checking only one extension
-// left the other entirely unvalidated.
 func isYAML(name string) bool {
 	return strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")
 }
 
-// checkResources cross-references kustomization.yaml against the
-// directory, in both directions.
-//
-// This is the check that catches a whole class rather than one bug.
-// Argo applies exactly what `resources:` lists, so the two ways for
-// that list to be wrong are both silent:
-//
-//   - a manifest on disk that nothing lists is never applied. A user
-//     adds a PVC, commits it, sees it in git, and it is not deployed.
-//   - a listed file that is not on disk fails the whole sync, taking
-//     the Deployment and Service with it.
-//
-// Three separate bugs produced the first shape - a manifest whose name
-// collided with a generated file, a stale kustomization.yaml kept by
-// `init` on a re-run, and a .yml file check never opened - and each
-// would have been caught here without knowing anything about how it
-// arose.
-//
-// Duplicates are reported too: a name listed twice makes kustomize
-// refuse the directory outright.
+// Argo CD skips unlisted files. A missing or duplicate resource can block the
+// whole sync.
 func checkResources(dir, kustomization string, add func(string, ...any)) {
 	var k struct {
 		Resources []string `yaml:"resources"`
 	}
 	if err := yaml.Unmarshal([]byte(kustomization), &k); err != nil {
-		return // reported as invalid YAML by the caller's own loop
+		return // runCheck checks YAML syntax separately
 	}
 
 	listed := map[string]int{}
@@ -223,9 +162,6 @@ func checkResources(dir, kustomization string, add func(string, ...any)) {
 	}
 }
 
-// imagesBlock matches the kustomization's top-level images: key. Only
-// the start of a line counts, so a comment that mentions "images:" does
-// not stand in for the block.
 var imagesBlock = regexp.MustCompile(`(?m)^images:`)
 
 func runCheck(dir string) error {
@@ -236,10 +172,6 @@ func runCheck(dir string) error {
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("no %s/ directory", dir)
 	}
-	// A bare deploy/ holds one directory per service, so resolve to the
-	// one that has the manifests. Callers that already know - the bare
-	// `check`, which asks the config - pass the service directory and
-	// this is a no-op.
 	dir = manifestDir(dir)
 
 	checkESOVersion(add)
@@ -251,14 +183,11 @@ func runCheck(dir string) error {
 	}
 	switch {
 	case err != nil:
-		// The failure that cost the most: without it, image-updater skips
-		// the app entirely and says so only in its own log.
 		add("%s is missing - argocd-image-updater will silently skip this app and it will stay on a stale image", kPath)
 	case !imagesBlock.Match(kb):
 		add("%s has no `images:` block", kPath)
 	}
 
-	// The spec lives beside the service, not in deploy/.
 	checkSpec(".", add)
 
 	names, err := manifestFiles(dir)
@@ -266,21 +195,8 @@ func runCheck(dir string) error {
 		return err
 	}
 	for _, rel := range names {
-		// Content checks apply to what this tool GENERATES, not to what
-		// a service hand-wrote.
-		//
-		// CHANGEME placeholders and abbreviated image tags are defects
-		// in homelabctl's own templates: a hand-written CNPG Cluster was
-		// never scaffolded from one, so it has no placeholder to leave
-		// behind, and flagging it would be this tool having opinions
-		// about YAML it did not write and cannot schema-validate. What
-		// checks those resources is the API server, when Argo applies
-		// them.
-		//
-		// The cross-reference above is different and still covers them:
-		// kustomization.yaml IS generated here, so "every listed
-		// resource exists and nothing sits unlisted" is a statement
-		// about this tool's own output.
+		// Check paths under manifests/ but leave the contents alone. A user
+		// ConfigMap can contain CHANGEME.
 		if strings.HasPrefix(rel, render.ManifestDir+"/") {
 			continue
 		}
@@ -289,12 +205,8 @@ func runCheck(dir string) error {
 		if err != nil {
 			return err
 		}
-		// Parse it: regexes over lines cannot tell valid YAML from
-		// garbage, and shipping garbage is the failure this guards.
-		// Decoded, not split on a literal "\n---\n": CRLF makes the
-		// separator "---\r" and a trailing space makes it "--- ", and
-		// yaml.Unmarshal then reads only the FIRST document of the
-		// stream and returns nil. Everything after it went unchecked.
+		// Split documents with the decoder. A literal separator misses CRLF
+		// and trailing spaces.
 		dec := yaml.NewDecoder(strings.NewReader(string(b)))
 		for i := 1; ; i++ {
 			var doc any
@@ -317,8 +229,6 @@ func runCheck(dir string) error {
 		}
 	}
 
-	// Return the problems rather than printing them and returning a count:
-	// the caller prints once, and the error carries the actual content.
 	if len(problems) > 0 {
 		return fmt.Errorf("%d problem(s) in %s:\n  - %s",
 			len(problems), dir, strings.Join(problems, "\n  - "))

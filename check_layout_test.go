@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// `render --out deploy` writes deploy/<service>/, so check has to look
-// there. It used to look in deploy/ itself and reported a missing
-// kustomization.yaml for every service - a message naming a real hazard
-// that was not actually happening, which is worse than no check.
 func TestManifestDirFindsTheRenderedLayout(t *testing.T) {
 	dir := t.TempDir()
 	svc := filepath.Join(dir, "shlink-redirector")
@@ -25,8 +21,6 @@ func TestManifestDirFindsTheRenderedLayout(t *testing.T) {
 	}
 }
 
-// A flat directory - what someone gets copying manifests by hand - must
-// still be checked where they say it is.
 func TestManifestDirKeepsAFlatLayout(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "kustomization.yaml"), []byte("images:\n"), 0o644); err != nil {
@@ -37,8 +31,6 @@ func TestManifestDirKeepsAFlatLayout(t *testing.T) {
 	}
 }
 
-// Two services under one directory is ambiguous; guessing one would
-// check the wrong thing silently.
 func TestManifestDirDoesNotGuessBetweenServices(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"a", "b"} {
@@ -55,9 +47,6 @@ func TestManifestDirDoesNotGuessBetweenServices(t *testing.T) {
 	}
 }
 
-// A kustomization with no images: block fails the check whatever its
-// comments say: a comment that mentions "the `images:` block" is not
-// the block.
 func TestCheckWantsAnImagesBlockNotTheWord(t *testing.T) {
 	dir := t.TempDir()
 	wd, _ := os.Getwd()

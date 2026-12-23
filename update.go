@@ -21,31 +21,27 @@ import (
 
 const (
 	repoOwner = "ChristopherScot"
-
-	// A release is per REPOSITORY. In a monorepo that is the PARENT repo,
-	// not the service.
-	repoName = "homelabctl"
+	repoName  = "homelabctl"
 
 	tagPrefix = ""
 
 	maxBinarySize = 100 * 1024 * 1024
 )
 
-// Checks must not hold a command indefinitely when GitHub is unavailable.
 var releaseClient = &http.Client{Timeout: 5 * time.Second}
 var downloadClient = &http.Client{Timeout: 2 * time.Minute}
 
 const updateRestartEnv = "_homelabctl_UPDATE_REEXEC"
 
-// autoUpdate runs before Cobra or the TUI can execute user work. Exec keeps
-// the PID, terminal, working directory and exit status of the original call.
+// autoUpdate replaces the process before Cobra runs. The new binary inherits
+// the PID, arguments and streams.
 func autoUpdate(root *cobra.Command) error {
 	restarted := os.Getenv(updateRestartEnv) == strconv.Itoa(os.Getpid())
 	os.Unsetenv(updateRestartEnv) // do not pass the one-use marker to child commands
 	if restarted || version() == "dev" {
 		return nil
 	}
-	// The explicit updater already checks; --check must remain read-only.
+	// Let the update command handle its own check so --check stays read-only.
 	command, _, err := root.Find(os.Args[1:])
 	if err == nil && command.Parent() == root && command.Name() == "update" {
 		return nil
@@ -67,8 +63,6 @@ func autoUpdate(root *cobra.Command) error {
 		return fmt.Errorf("locate updated executable: %w", err)
 	}
 	env := append(os.Environ(), updateRestartEnv+"="+strconv.Itoa(os.Getpid()))
-	// If exec fails, do not silently execute the command on the old version
-	// after reporting a successful installation.
 	if err := syscall.Exec(executable, os.Args, env); err != nil {
 		return fmt.Errorf("start updated executable: %w", err)
 	}
@@ -78,7 +72,6 @@ func autoUpdate(root *cobra.Command) error {
 type githubRelease struct {
 	TagName string `json:"tag_name"`
 
-	// /releases returns drafts and prereleases, unlike /releases/latest.
 	Draft      bool `json:"draft"`
 	Prerelease bool `json:"prerelease"`
 
@@ -144,9 +137,8 @@ func installRelease(rel *githubRelease) error {
 	return fmt.Errorf("release %s has no asset for %s/%s", rel.TagName, runtime.GOOS, runtime.GOARCH)
 }
 
-// latestRelease returns the newest release belonging to THIS tool.
-// Not /releases/latest, which in a monorepo would be whichever sibling
-// released most recently. Releases come back newest-first.
+// latestRelease searches the first 100 releases. In a monorepo,
+// the repository's latest release can belong to another tool.
 func latestRelease() (*githubRelease, error) {
 	resp, err := releaseClient.Get(fmt.Sprintf("https://api.github.com/repos/%s/%s/releases?per_page=100", repoOwner, repoName))
 	if err != nil {
@@ -167,8 +159,8 @@ func latestRelease() (*githubRelease, error) {
 	return rel, nil
 }
 
-// pickRelease prefers a prefixed tag, then falls back to any release with
-// this tool's asset so pre-namespace releases stay installable.
+// pickRelease prefers the first stable tag matching tagPrefix. In a monorepo,
+// fall back to the archive name for older releases.
 func pickRelease(rels []githubRelease) *githubRelease {
 	want := assetName()
 	var fallback *githubRelease
@@ -207,7 +199,6 @@ func releaseVersion(tag string) string {
 	return ensureV(strings.TrimPrefix(tag, tagPrefix))
 }
 
-// ensureV normalises toward the leading "v" that x/mod/semver requires.
 func ensureV(v string) string {
 	if strings.HasPrefix(v, "v") {
 		return v
@@ -215,10 +206,6 @@ func ensureV(v string) string {
 	return "v" + v
 }
 
-// isNewer uses x/mod/semver rather than a hand-rolled comparison: a
-// pairwise compare reads "10" as older than "2" and goes silent the
-// moment any component reaches double digits. An unparseable version
-// returns false, leaving the caller on a working binary.
 func isNewer(latest, current string) bool {
 	if !semver.IsValid(latest) || !semver.IsValid(current) {
 		return false
@@ -226,9 +213,8 @@ func isNewer(latest, current string) bool {
 	return semver.Compare(latest, current) > 0
 }
 
-// installFrom writes beside the executable and atomically renames the complete
-// download over it. On our macOS/Linux targets the running process keeps its
-// old inode until exec, and failed downloads never remove the installed binary.
+// Resolve symlinks before updating. Stage the replacement beside the binary
+// for an atomic rename.
 func installFrom(url string) error {
 	resp, err := downloadClient.Get(url)
 	if err != nil {
@@ -280,8 +266,8 @@ func installArchive(archive io.Reader, binPath string) error {
 		if _, err := io.CopyN(f, tr, h.Size); err != nil {
 			return fmt.Errorf("write update: %w", err)
 		}
-		// Consume the gzip trailer before installing: a truncated or corrupt
-		// response can contain all binary bytes but still fail its checksum.
+		// Read through the gzip trailer to verify the checksum even if the
+		// binary looks complete.
 		n, err := io.Copy(io.Discard, io.LimitReader(gz, maxBinarySize+1))
 		if err != nil || n > maxBinarySize {
 			return fmt.Errorf("invalid archive trailer: bytes=%d, error=%v", n, err)
