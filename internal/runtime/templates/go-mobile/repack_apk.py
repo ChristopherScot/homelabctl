@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Store native libraries uncompressed on 16 KB boundaries so Android can map
+"""Store native libraries uncompressed on 16 KiB boundaries so Android can map
 them directly. Sign the APK again after repacking.
 """
 import shutil

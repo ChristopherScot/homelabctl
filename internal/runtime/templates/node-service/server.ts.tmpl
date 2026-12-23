@@ -58,8 +58,8 @@ function below(got: string, floor: string): boolean {
   return false
 }
 
-// Clients skip retries on 410. Let probes, scrapes and requests with missing
-// or invalid versions through.
+// Generated clients skip retries on 410. Exempt probes and scrapes.
+// Allow requests when the version is missing or the comparison fails.
 app.addHook('onRequest', (request, reply, done) => {
   const route = request.routeOptions?.url ?? 'other'
   if (!floor.minVersion || route === '/metrics' || route === '/healthz') {

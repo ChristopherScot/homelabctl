@@ -51,7 +51,8 @@ func newDelegate(isDark bool) list.DefaultDelegate {
 	return d
 }
 
-// Use tea.Batch to load items alongside the background color request.
+// Init requests the terminal background color. To load items at startup,
+// combine the two commands with tea.Batch.
 func (m model) Init() tea.Cmd {
 	return tea.RequestBackgroundColor
 }

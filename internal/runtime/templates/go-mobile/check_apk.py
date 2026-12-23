@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check APK contents and 16 KB alignment. The Makefile runs apksigner to verify the signature."""
+"""Check APK contents and 16 KiB alignment. The Makefile runs apksigner to verify the signature."""
 import struct
 import sys
 import zipfile
