@@ -20,8 +20,8 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
-      # Node runs the TypeScript tests directly. Use the minimum version
-      # the generated Node service declares in package.json.
+      # The client build script tests need Node. Match the minimum
+      # version in the generated service's package.json.
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

@@ -55,8 +55,8 @@ func TestAlwaysRendersKustomizationWithImages(t *testing.T) {
 	if k == "" {
 		t.Fatal("no kustomization.yaml rendered")
 	}
-	if !strings.Contains(k, "images:") {
-		t.Error("kustomization.yaml has no images: block for image-updater to write")
+	if !regexp.MustCompile(`(?m)^images:`).MatchString(k) {
+		t.Error("kustomization.yaml has no images: block")
 	}
 	if !strings.Contains(k, "ghcr.io/o/svc") {
 		t.Error("kustomization.yaml images: does not name the image")
@@ -108,8 +108,8 @@ func TestOverrideSubstitutesOnlyImagePlaceholder(t *testing.T) {
 			continue
 		}
 		// :latest, because that is what a rendered manifest always
-		// names - image-updater resolves it to a digest and writes that
-		// into kustomization.yaml.
+		// names - image-updater resolves it to a digest and records that
+		// on the live Argo Application, not in git.
 		if !strings.Contains(o.Body, "ghcr.io/o/svc:latest") {
 			t.Errorf("ImageURL placeholder was not substituted in the override:\n%s", o.Body)
 		}

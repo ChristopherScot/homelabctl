@@ -129,7 +129,7 @@ func checkClientVersion(dir, specVersion string, add func(string, ...any)) {
 		return
 	}
 	for _, f := range stale {
-		add("%s does not report version %q - run `homelabctl regen`; otherwise X-Client-Version lies and consumers install a version the API does not claim",
+		add("%s does not report version %q. Run `homelabctl regen` to sync client versions with the spec",
 			f, specVersion)
 	}
 }

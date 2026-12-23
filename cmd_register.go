@@ -19,7 +19,7 @@ func registerCmd() *cobra.Command {
 		Short: "register a service with Argo CD through a GitOps pull request",
 		Long: "Propose adding or updating <service>/argocd.json in the GitOps\n" +
 			"repository. The ApplicationSet uses it to locate this service's\n" +
-			"manifests. A matching entry needs no pull request.\n\n" +
+			"manifests. A matching entry or an open registration PR needs no new PR.\n\n" +
 			"Set HOMELAB_REPO to the GitOps checkout (default ~/homelab).\n" +
 			"The service checkout needs an origin remote.",
 		Args: cobra.NoArgs,
@@ -58,7 +58,7 @@ func runRegister(w io.Writer, c *config.Config, cfgPath string) error {
 		return err
 	}
 	if url == "" {
-		fmt.Fprintf(w, "%s is already registered with Argo\n", c.Name)
+		fmt.Fprintf(w, "No new pull request for %s. The entry already matches or a registration PR is open.\n", c.Name)
 		return nil
 	}
 	fmt.Fprintf(w, "opened %s\n  merge it and Argo starts deploying %s\n", url, c.Name)

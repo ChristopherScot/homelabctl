@@ -55,7 +55,10 @@ func initCmd() *cobra.Command {
 		Short: "create a service, command-line tool or app",
 		Long: "Create a project in its own repository or under services/<name>/ in a\n" +
 			"monorepo. Rerunning init keeps existing source files by default. It can\n" +
-			"refresh deployment metadata, regenerate code and upgrade dependencies.",
+			"refresh deployment metadata, regenerate code and upgrade dependencies.\n\n" +
+			"Run --overwrite from the project directory without --parent-repo.\n" +
+			"Combining them targets the checkout root or the supplied directory.\n" +
+			"Workflow paths can then point outside the checkout.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.name = args[0]
@@ -73,7 +76,7 @@ func initCmd() *cobra.Command {
 	f.StringVar(&o.runtimeID, "runtime", "go-service",
 		"runtime: "+strings.Join(runtime.Names(), ", "))
 	f.StringVar(&o.owner, "owner", "", "GitHub owner (defaults to $HOMELAB_OWNER, then prompts or uses the gh login with --yes or --dry-run)")
-	f.StringVar(&o.parentRepo, "parent-repo", "", "create the project under services/<name>/ in this monorepo")
+	f.StringVar(&o.parentRepo, "parent-repo", "", "set up a new project under services/<name>/ in this monorepo")
 	f.BoolVar(&o.private, "private", false, "make a new GitHub repository private (private images need registry credentials)")
 	// An existing config supplies its own spec setting. --no-spec applies
 	// when creating one.
@@ -85,6 +88,7 @@ func initCmd() *cobra.Command {
 	f.BoolVar(&o.yes, "yes", false, "skip setup and file replacement prompts")
 	f.StringSliceVar(&overwriteFiles, "overwrite", nil,
 		"refresh named scaffold files, e.g. --overwrite main.go,Dockerfile.\n"+
+			"Selected kustomization.yaml and argocd.json files get no per-file prompt.\n"+
 			"Generation and dependency steps can update other files.\n"+
 			"Pass an unknown path to list eligible files.")
 
@@ -167,8 +171,9 @@ func runInit(o initOpts) error {
 		return nil
 	}
 
-	// Append services/<name> only for a new scaffold. An overwrite uses
-	// the selected directory as it stands.
+	// Append services/<name> only for a new scaffold. With --overwrite,
+	// --parent-repo leaves the target at the checkout root or the
+	// supplied path. The workflow paths still begin with ../../.
 	target := dir
 	if o.parentRepo != "" && len(o.overwrite) == 0 {
 		target = filepath.Join(dir, "services", o.name)
@@ -187,13 +192,12 @@ func runInit(o initOpts) error {
 	return nil
 }
 
-// unresolvedWarning prints every lock command for the runtime. A Go service
-// with generated clients needs both go mod tidy and the npm step under
-// clients/ts/. Include the original error so the caller can diagnose a failed
-// generator too.
+// unresolvedWarning lists the runtime's lock commands and the original
+// error. Joining arguments drops shell quoting, so the sh -c line for a
+// generated client cannot be pasted back into a shell as written.
 func unresolvedWarning(w io.Writer, r runtime.Runtime, params runtime.Params, dir string, cause error) {
 	fmt.Fprintln(w)
-	fmt.Fprintf(w, "WARNING: dependencies did not resolve, so this tree will not build yet.\n")
+	fmt.Fprintf(w, "WARNING: dependency setup failed. The commands below show arguments without shell quoting.\n")
 	for _, cmd := range r.Lock(params) {
 		fmt.Fprintf(w, "  cd %s && %s\n", dir, strings.Join(cmd, " "))
 	}
@@ -436,7 +440,7 @@ func printTrustCommand(w io.Writer, o initOpts, name string) {
 	fmt.Fprintf(w, "      npm trust github @%s/%s-client \\\n", strings.ToLower(o.owner), name)
 	fmt.Fprintf(w, "        --file publish.yaml --repo %s/%s --allow-publish\n",
 		o.owner, publishRepo(o))
-	fmt.Fprintln(w, "    (needs npm >= 11.10; it opens a browser to authenticate)")
+	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. Run publish.yaml on each new tag.")
 }
 
 // publishRepo returns the repository that runs the publish workflow.
@@ -765,61 +769,61 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 	isCLI := !arts.Deployable
 	selfUpdates := arts.SelfUpdates
 	fmt.Println()
-	fmt.Println("what's next:")
+	fmt.Println("Next steps")
 	if !o.remoteOnly {
-		fmt.Printf("  - review and commit in %s\n", dir)
+		fmt.Printf("  - Review and commit the files in %s\n", dir)
 		if isCLI {
-			fmt.Println("  - bump VERSION and push; CI cross-compiles and publishes a release")
+			fmt.Println("  - Bump VERSION and push to main. After tests pass, CI builds missing releases.")
 			fmt.Println()
 			// An Android app ships an APK that the user installs on the
 			// device.
 			if selfUpdates {
-				fmt.Printf("    users then install with `%s update`\n", o.name)
+				fmt.Printf("    Download the first release. Use `%s update` for later versions.\n", o.name)
 			} else {
-				fmt.Println("    download the release asset and install it on the device")
+				fmt.Println("    Download the APK and install it on the device.")
 			}
 			return
 		}
-		fmt.Println("  - push to main; CI builds and pushes the image")
+		fmt.Println("  - Push to main so CI can build and publish the image.")
 	}
 	// The register command builds the ApplicationSet entry and handles the
 	// GitOps pull request.
-	fmt.Println("  - register it with Argo, which opens a PR on the GitOps repo:")
+	fmt.Println("  - Request registration with Argo CD from the service directory.")
 	fmt.Println("      homelabctl register")
 	// A rejected manifest can surface as an Application condition only
 	// after Argo CD attempts the sync.
-	fmt.Println("  - after it deploys, check what Argo made of it:")
+	fmt.Println("  - After merging the GitOps pull request, check the rollout.")
 	fmt.Println("      homelabctl status")
 	if arts.PublishWorkflow != "" {
-		fmt.Println("  - after editing openapi.yml, run `homelabctl regen`")
+		fmt.Println("  - After editing openapi.yml, run `homelabctl regen`.")
 		// Show the first manual publish before the trusted publisher
 		// setup for that package.
 		fmt.Println()
-		fmt.Println("  - publish the TypeScript client once, by hand, after the")
-		fmt.Println("    first push:")
-		fmt.Printf("      cd %s/clients/ts && npm publish\n", dir)
+		fmt.Println("  - After the first push, sign in to npm and publish the")
+		fmt.Println("    TypeScript client from the directory where you ran init.")
+		fmt.Printf("      (cd %s/clients/ts && npm ci && npm publish)\n", dir)
 		fmt.Println()
-		fmt.Println("  - then let CI publish every version after that:")
+		fmt.Println("  - Configure npm to trust the publish workflow.")
 		printTrustCommand(os.Stdout, o, c.Name)
 		fmt.Println()
 	} else if !isCLI && c.Spec {
-		fmt.Println("  - keep openapi.yml in sync with your handwritten routes")
+		fmt.Println("  - Keep openapi.yml in sync with your handwritten routes.")
 	} else if !isCLI {
-		fmt.Println("  - to add an API spec later, set spec: true in config.yaml and run `homelabctl regen`")
+		fmt.Println("  - To add an API spec later, set spec: true in config.yaml and run `homelabctl regen`.")
 	}
 	// A service can add secrets later. The generated SecretStore needs a
 	// matching Vault role.
-	fmt.Println("  - if you add `secrets:` to config.yaml, create its Vault role:")
+	fmt.Println("  - If you add secrets to config.yaml, review the Vault policy and role with `homelabctl vault`, then apply them.")
 	// The vault command finds config.yaml itself and accepts no positional
 	// arguments.
 	fmt.Println("      homelabctl vault --apply")
 	fmt.Println()
-	fmt.Println("argocd-image-updater then deploys every push. no homelab")
-	fmt.Println("credential is needed in the service repo.")
+	fmt.Println("Image Updater pins the digest of :latest on the Argo CD Application.")
+	fmt.Println("Argo CD syncs the workload without cluster credentials in this repository.")
 	if o.private {
 		fmt.Println()
-		fmt.Println("because the package is private, give image-updater a registry")
-		fmt.Println("credential or it will fail with 'unauthorized'.")
+		fmt.Println("If the image is private, give Image Updater and the cluster")
+		fmt.Println("credentials to pull it from the registry.")
 	}
 }
 

@@ -778,7 +778,10 @@ what the cluster reads.
 
 To check whether you have forgotten this, run `homelabctl diff`. It says
 `up to date` when the manifests match your config, and otherwise shows
-what changed, file by file.
+what changed, file by file. It ignores comments, blank lines and image
+lines, so a change to only those — a new release's header comment, say —
+still says `up to date`; `homelabctl render` and then `git diff -- deploy/`
+show every change.
 
 ### I added a file to deploy/ and it is not deployed
 
@@ -835,8 +838,10 @@ generated file.
 committed in `deploy/` — so if you edited `config.yaml` and forgot to run
 `homelabctl render`, this is what tells you.
 
-Between them: `diff` catches a stale `deploy/`, `check` catches a broken
-one. Neither talks to the cluster — for that, use `homelabctl status`.
+Between them: `diff` catches a stale `deploy/`, except one that differs
+only in comments, blank lines or image lines (`homelabctl render` and
+`git diff -- deploy/` show those), and `check` catches a broken one.
+Neither talks to the cluster — for that, use `homelabctl status`.
 
 ### Everything looks fine locally but it is still not running
 

@@ -30,8 +30,9 @@ image tags that look like abbreviated Git hashes. If kubectl lists
 External Secrets resources, check the renderer's API version.
 
 Run from the service directory to check openapi.yml. Go services also
-check version fields in existing clients. A directory argument selects
-only the manifests.`,
+check version fields in existing clients. A directory argument changes
+where check looks for manifests. It still reads the spec in the current
+directory.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			// Generated workflows pass deploy explicitly.
@@ -171,6 +172,10 @@ func checkResources(dir, kustomization string, add func(string, ...any)) {
 	}
 }
 
+// imagesBlock looks for images: at the start of a line so a mention
+// in a comment cannot pass the check.
+var imagesBlock = regexp.MustCompile(`(?m)^images:`)
+
 func runCheck(dir string) error {
 
 	var problems []string
@@ -194,8 +199,8 @@ func runCheck(dir string) error {
 		// The image updater relies on Argo CD recognising the app
 		// as a Kustomize project.
 		add("%s is missing - argocd-image-updater will silently skip this app and it will stay on a stale image", kPath)
-	case !strings.Contains(string(kb), "images:"):
-		add("%s has no `images:` block for image-updater to write into", kPath)
+	case !imagesBlock.Match(kb):
+		add("%s has no `images:` block", kPath)
 	}
 
 	// Check the spec in the working directory even if the caller passed a

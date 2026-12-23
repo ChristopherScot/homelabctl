@@ -25,7 +25,7 @@ func diffCmd() *cobra.Command {
 			"Ignore blank lines, full-line comments and trailing spaces. Treat\n" +
 			"image, digest and newTag fields alike and mask their values.\n\n" +
 			"Exit 1 on differences or errors. To see changes to the masked fields,\n" +
-			"run homelabctl render and inspect git diff.",
+			"save local edits first, then run homelabctl render and inspect git diff.",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			path, err := findConfig()

@@ -47,7 +47,8 @@ func gitopsSlug() string {
 
 // openGitOpsPR proposes adding or updating <name>/argocd.json on GitHub. Only
 // repository discovery needs a local checkout. The GitHub API handles the
-// branch and file writes.
+// branch and file writes. On success, an empty URL means the entry
+// already matches or the registration branch already has a pull request.
 func openGitOpsPR(name, entry string) (string, error) {
 	slug := gitopsSlug()
 	if slug == "" {

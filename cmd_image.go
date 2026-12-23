@@ -9,10 +9,8 @@ import (
 	"github.com/ChristopherScot/homelabctl/internal/config"
 )
 
-// imageCmd prints the untagged repository on one line. CI captures stdout for
-// docker/metadata-action, which supplies the tags. Reading the same field as
-// render keeps a rename from sending pushes and pulls to different
-// repositories.
+// imageCmd prints image.repository as configured. Reading the same field as
+// render keeps CI and the manifests in sync when a repository is renamed.
 //
 //   - id: image
 //     run: echo "ref=$(./homelabctl image)" >> "$GITHUB_OUTPUT"
@@ -20,8 +18,8 @@ func imageCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "image",
 		Short: "print the image repository this service publishes to",
-		Long: "Print image.repository from config.yaml as one line without a tag.\n" +
-			"CI uses this name to publish the image referenced by the manifests.",
+		Long: "Print image.repository as configured in config.yaml.\n" +
+			"Use a single repository path without a tag. CI supplies the tags.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			path, err := findConfig()
@@ -38,7 +36,7 @@ func runImage(w io.Writer, cfgPath string) error {
 	if err != nil {
 		return err
 	}
-	// Fail here so CI cannot proceed with an empty image name.
+	// Keep stdout empty when there is no repository to print.
 	if c.Image.Repository == "" {
 		return fmt.Errorf("image.repository is not set in %s, so there is no image to publish", cfgPath)
 	}

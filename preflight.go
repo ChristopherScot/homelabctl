@@ -52,9 +52,9 @@ func preflight(c *config.Config) ([]Finding, error) {
 	return out, nil
 }
 
-// checkEnvDrift flags environment variable names in the live Deployment that
-// are absent from the config. Treat PORT as declared because the renderer
-// normally supplies it.
+// checkEnvDrift checks live environment names against env, secrets.keys
+// and the implicit PORT. A MIN_VERSION supplied through minVersion alone
+// can still trigger a warning.
 func checkEnvDrift(c *config.Config, live *liveState) []Finding {
 	declared := map[string]bool{"PORT": true}
 	for k := range c.Env {
