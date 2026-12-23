@@ -764,12 +764,14 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 var errDepsUnresolved = errors.New("dependencies did not resolve")
 
 // printNext chooses instructions from the runtime artifacts. Deployment
-// support and self-update support are independent.
+// support and self-update support are independent. These examples assume
+// an initial scaffold. A remote-only run creates no project files, and
+// --overwrite can lack the parent repository for npm publishing.
 func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts) {
 	isCLI := !arts.Deployable
 	selfUpdates := arts.SelfUpdates
 	fmt.Println()
-	fmt.Println("Next steps")
+	fmt.Println("Next steps for a new project. Skip these after --remote-only or --overwrite.")
 	if !o.remoteOnly {
 		fmt.Printf("  - Review and commit the files in %s\n", dir)
 		if isCLI {
@@ -803,7 +805,7 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 		fmt.Println("    TypeScript client from the directory where you ran init.")
 		fmt.Printf("      (cd %s/clients/ts && npm ci && npm publish)\n", dir)
 		fmt.Println()
-		fmt.Println("  - Configure npm to trust the publish workflow.")
+		fmt.Println("  - Check that --repo names the repository with publish.yaml before configuring npm.")
 		printTrustCommand(os.Stdout, o, c.Name)
 		fmt.Println()
 	} else if !isCLI && c.Spec {
