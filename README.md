@@ -59,13 +59,21 @@ Choose the archive for your platform from the
 | Linux x86-64 | `homelabctl_linux_amd64.tar.gz` |
 | Linux ARM64 | `homelabctl_linux_arm64.tar.gz` |
 
-To install in `~/bin`, set `archive` to the filename for your platform.
-The example uses Apple Silicon. Compare the download's SHA-256 digest
-with the release's `checksums.txt` before unpacking.
+Choose your archive and download it in an empty directory. This example
+checks the Apple Silicon build against the release's SHA-256 checksums.
 
 ```sh
 archive=homelabctl_darwin_arm64.tar.gz
-curl -fLO "https://github.com/ChristopherScot/homelabctl/releases/latest/download/$archive"
+release=https://github.com/ChristopherScot/homelabctl/releases/latest/download
+curl -fLO "$release/$archive"
+curl -fLO "$release/checksums.txt"
+awk -v file="$archive" '$2 == file' checksums.txt | shasum -a 256 -c -
+```
+
+Continue only if the check prints `OK` for your archive. In the same
+shell, unpack the binary into `~/bin`.
+
+```sh
 mkdir -p "$HOME/bin"
 tar -xzf "$archive" -C "$HOME/bin" homelabctl
 export PATH="$HOME/bin:$PATH"
