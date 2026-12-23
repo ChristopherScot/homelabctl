@@ -50,7 +50,7 @@ build-apk: apk-check
 		-o {{ .Name }}.raw.apk .
 	@$(MAKE) --no-print-directory repack
 
-# Store native libraries uncompressed on 16 KB boundaries so Android
+# Store native libraries uncompressed on 16 KiB boundaries so Android
 # can map them from the APK. Repacking invalidates the old signature.
 .PHONY: repack
 repack:
