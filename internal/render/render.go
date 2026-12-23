@@ -471,9 +471,10 @@ func resourceNames(out []Output) []string {
 // assumes the digest pin this file makes possible.
 func kustomization(c *config.Config, out []Output) string {
 	var b strings.Builder
-	b.WriteString("# Required: argocd-image-updater writes the image digest into the\n")
-	b.WriteString("# `images:` block below. Without this file the app renders as a plain\n")
-	b.WriteString("# Directory and image automation silently skips it.\n")
+	b.WriteString("# Required: argocd-image-updater records the image digest on the live\n")
+	b.WriteString("# Argo Application (spec.source.kustomize.images), not in git, and Argo\n")
+	b.WriteString("# applies it through this file. Without this file the app renders as a\n")
+	b.WriteString("# plain Directory and image automation silently skips it.\n")
 	b.WriteString("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n")
 	for _, n := range resourceNames(out) {
 		fmt.Fprintf(&b, "  - %s\n", n)
