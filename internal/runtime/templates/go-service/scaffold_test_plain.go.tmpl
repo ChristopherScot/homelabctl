@@ -23,7 +23,6 @@ func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
 	return w
 }
 
-// The default probes and the starter API contract use this path.
 func TestHealthIsServedForTheProbe(t *testing.T) {
 	w := get(t, newHandler(t), "/healthz")
 	if w.Code != http.StatusOK {
@@ -61,10 +60,6 @@ func TestMetricsAreExposed(t *testing.T) {
 	}
 }
 
-// Without a generated router rejecting unrouted requests, this is the
-// test holding the line: every metric label is a literal written in
-// server.go. If you add a route with a path parameter, label it by its
-// PATTERN, never by the value.
 func TestRequestPathNeverBecomesALabel(t *testing.T) {
 	h := newHandler(t)
 	get(t, h, "/secret-token-value/deadbeef")

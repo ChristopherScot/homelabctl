@@ -66,8 +66,6 @@ func TestMetricsAreExposed(t *testing.T) {
 	}
 }
 
-// Unrouted requests never reach the middleware, so a request path can
-// never become a metric label.
 func TestRequestPathNeverBecomesALabel(t *testing.T) {
 	h := newHandler(t)
 	get(t, h, "/secret-token-value/deadbeef")

@@ -1,8 +1,3 @@
-      # cache-dependency-path is an ACTION INPUT and resolves from the
-      # repository root, not from defaults.run.working-directory. Without
-      # it, a monorepo service fails with "Dependencies lock file is not
-      # found in /home/runner/work/<repo>/<repo>" before installing
-      # anything.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -12,32 +7,10 @@
       - name: Install
         run: npm ci
 
-      # Not --if-present: the scaffold always ships tests, so a missing
-      # script means someone removed them, and CI should say so rather
-      # than skip silently.
-      # Before the tests, because a type error is a faster and clearer
-      # failure than whatever it causes at runtime.
-      #
-      # --if-present, because not every node service consumes a generated
-      # client and one without a typecheck script should not fail here.
-      # A service that HAS one gets its API contract checked: this is
-      # what catches a client that has drifted from the spec, which
-      # otherwise shows up as a 404 in production or not at all.
-      # make test, not the commands themselves: the Makefile says it
-      # runs "what CI runs", and that is only true if this IS it. Two
-      # copies of the same command drift, and the one that drifts is
-      # whichever nobody is looking at.
       - name: Test
         run: make test
 
-      # Build the bundle AND run it.
-      #
-      # Locally this service runs `node server.ts`; the image runs a Vite
-      # bundle. Those are two paths, and a bundler that drops something -
-      # a dynamic import, a package whose ESM entry differs from its
-      # CommonJS one - produces an artifact that only fails in
-      # production. Building proves it compiles; starting it and getting
-      # a 200 proves it runs.
+      # Tests import server.ts. Start the bundle too to catch missing imports.
       - name: Build the production bundle
         run: npm run build
 

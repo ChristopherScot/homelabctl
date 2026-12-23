@@ -1,19 +1,9 @@
-# Cross-compiles and publishes release assets, named to match what the
-# generated `update` command looks for. Triggered by a VERSION change so a
-# release is deliberate - but tests run on every push and PR, or a CLI repo
-# would only ever be tested at release time.
 name: {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # The same list for push and pull_request: a change to a path that
-    # only push lists first runs after it merges. That includes this
-    # file, so an edit to the workflow runs on its own PR.
-    #
-    # A sibling this builds against - a `replace ... => ../<name>` in
-    # go.mod - belongs in both lists too: a change there can break this
-    # build, and no other workflow builds this service against it.
+    # Add sibling modules from go.mod replace directives to both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -24,9 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read{{ if .PathFilter }}
-    # Everything below runs in the service directory: in a monorepo the
-    # CLI's go.mod is not at the repo root, and `go test ./...` from the
-    # root either finds nothing or tests a sibling service.
+    # Action inputs resolve from the repo root even when shell steps run in
+    # the service directory.
     defaults:
       run:
         working-directory: {{ .PathFilter }}{{ end }}
@@ -34,8 +23,6 @@ jobs:
       - uses: actions/checkout@v4
 {{ .BuildSteps }}
   release:
-    # Every push to main, and any manual run; the step below
-    # decides whether there is actually a new version to publish.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
@@ -44,22 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Ask GitHub whether this version is already released, instead of
-      # predicting from git history whether it ought to be.
-      #
-      # The old gate was `git diff --name-only HEAD~1 HEAD | grep -qx VERSION`
-      # and it was wrong three separate times: the path never matched in a
-      # monorepo, HEAD~1 does not resolve on a first commit, and a
-      # workflow_dispatch run is not a push. All three failed the same way -
-      # the gate stayed shut, no release was cut, and nothing said so, because
-      # a gate that does not open looks exactly like a commit that did not bump
-      # the version.
-      #
-      # Asking the registry has none of those cases. There is no history to
-      # walk, so there is nothing to get wrong about the shape of it, and a
-      # false negative cannot persist: if the release is missing, the next push
-      # to main cuts it. This is how Clever's wag does it - attempt the
-      # release, treat "already exists" as success.
+      # Checking the release itself works on the first commit and on retries.
       - name: Release unless this version is already published
         id: gate
         env:
@@ -67,16 +39,8 @@ jobs:
         run: |
           version=$(head -n1 {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}VERSION)
           tag="{{ if .PathFilter }}{{ .Name }}/{{ end }}$version"
-          # Only a definite 404 means "not released yet". An auth
-          # failure, a network blip or any other API error also exits
-          # non-zero, and treating those as not-found would re-release a
-          # version that already exists - and because
-          # softprops/action-gh-release UPDATES an existing release
-          # rather than failing, that silently overwrites published
-          # assets under a tag people have already installed. A
-          # transient error would become a bad release that nothing
-          # reports. So anything that is not a clean yes or a clean 404
-          # fails the job.
+          # Only "Not Found" means publish. Treating other errors as a missing
+          # release could overwrite existing assets.
           if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
             echo "release already exists for $tag"
             go=false
@@ -97,10 +61,7 @@ jobs:
           go-version-file: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.mod
           cache: true
           cache-dependency-path: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.sum
-      # Asset names must match what `{{ .Name }} update` looks for:
-      # {{ .Name }}_<goos>_<goarch>.tar.gz containing the bare binary.
-      # Version is injected here; without it a released binary reports
-      # "dev" and refuses to update itself.
+      # Keep the archive name and binary path in sync with update.go.
       - name: Cross-compile
         if: steps.gate.outputs.go == 'true'{{ if .PathFilter }}
         working-directory: {{ .PathFilter }}{{ end }}
@@ -118,12 +79,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.go == 'true'
         with:
-          # Prefixed in a monorepo, because releases are per REPOSITORY
-          # and the siblings each cut their own. Sharing one namespace
-          # made `latest` mean "whichever service released last", and
-          # two services reaching the same number attached their assets
-          # to ONE release where the second checksums.txt overwrote the
-          # first. A dedicated repo has one release line, so no prefix.
+          # Prefix monorepo tags so tools at the same version can each publish
+          # checksums.txt.
           tag_name: {{ if .PathFilter }}{{ .Name }}/{{ end }}${{ "{{" }} steps.gate.outputs.version {{ "}}" }}
           files: |
             {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}{{ .Name }}_*.tar.gz

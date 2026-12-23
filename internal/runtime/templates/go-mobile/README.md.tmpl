@@ -4,36 +4,38 @@ Owned by {{ .Team }}.
 
 ## Usage
 
-TODO — what the app does on a phone.
+TODO (describe what the app does on a phone).
 
 ## Build
 
 ```sh
-make run              # on your desktop, in a window
-make apk              # an installable Android APK
-make apk-check        # is the toolchain here?
+make run              # open a desktop window
+make apk-check        # run the toolchain check
+make apk              # build and sign {{ .Name }}.apk
 ```
 
-`make apk` runs `make apk-check` first to check `ANDROID_HOME`, Android
-build-tools, Java and Python 3. Use JDK 17 to match CI. The build
-installs `gogio` if needed.
+Set `ANDROID_HOME` to the SDK directory and install the Android platform,
+build tools and NDK. Use JDK 17 to match CI. `make apk` runs `apk-check`
+to check the SDK and build tools paths, Java and Python 3. It installs
+`gogio` if missing.
 
-The APK it builds is signed with a throwaway debug key, which is enough
-for a phone to install after allowing unknown sources. Android
-identifies an app by (app id, signing key), so an upgrade over an
-install signed with a different key is refused: uninstall first.
+Keep `{{ .AppID }}` to update the same app. A new ID installs a separate
+copy. Local builds create `~/.android/debug.keystore` on first use.
 
 ## Testing
 
-```sh
-make test             # api.NewClient guard, go vet, go test -race. What CI runs.
-```
-
-Add a service's own setup to `Makefile.local`. It is not generated, so
-it survives a regenerate.
+Run `make test` for the same desktop checks as CI. It flags direct calls
+to `api.NewClient` outside tests and `api/`, runs `go vet` and tests with
+the race detector. Add your own targets in `Makefile.local`.
 
 ## Deploy
 
-CI builds a signed APK and attaches it to a GitHub Release when the
-version in `VERSION` changes. There is no store listing; people install
-the APK directly.
+Set the first line of `VERSION` to the next version, such as `v0.2.0`.
+After tests pass on `main`, CI publishes the APK and `checksums.txt` to
+GitHub Releases if {{ if .PathFilter }}`{{ .Name }}/v0.2.0`{{ else }}`v0.2.0`{{ end }} has no release yet.
+CI uses the workflow run number as Android's version code.
+
+Download the APK to your phone and open it. Android may ask permission
+to install from this source. Each fresh CI runner uses a new debug key.
+To replace a build signed with a different key, back up any app data you
+need and uninstall the old build first.

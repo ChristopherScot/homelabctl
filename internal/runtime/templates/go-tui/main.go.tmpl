@@ -1,14 +1,8 @@
-// {{ .Name }}
 package main
 
-// THIS WHOLE REPO IS YOURS. Nothing rewrites these files after `init`.
-// Two couplings survive that:
-//
-//   - VERSION drives releases: CI publishes only when its first line
-//     changes on main, tagging what it says.
-//   - update.go downloads `{{ .Name }}_<os>_<arch>.tar.gz` from the
-//     latest GitHub release; CI builds assets with exactly that name.
-//     Rename either side and self-update fails.
+// THIS WHOLE REPO IS YOURS. CI tags releases from the first line of VERSION.
+// Keep the {{ .Name }} binary in {{ .Name }}_<os>_<arch>.tar.gz so update.go
+// can install it.
 
 import (
 	"fmt"
@@ -21,16 +15,10 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// Version is set at build time via ldflags by the release workflow.
-//
-// `go install` passes no ldflags, so it stays empty there - but the
-// module version it was installed at is embedded in the binary, and
-// version() reads that instead. Without the fallback a go-installed
-// binary reports "dev" and refuses to self-update.
+// Version comes from CI's -ldflags. go install embeds the module version
+// instead.
 var Version string
 
-// version is what this binary should call itself: the ldflags value,
-// else the module version it was built from, else "dev".
 func version() string {
 	var module string
 	if bi, ok := debug.ReadBuildInfo(); ok {
@@ -39,19 +27,8 @@ func version() string {
 	return pickVersion(Version, module)
 }
 
-// pickVersion is version()'s choice, separated from the build-info
-// lookup so it can be tested - a test binary has no module version of
-// its own to stand in for one.
-//
-// Only a released version counts. A build from a working tree reports
-// "(devel)", a pseudo-version derived from the commit, or a tag with
-// "+dirty" appended; none of them names a release that exists, and
-// updating from one would overwrite someone's own build with a release
-// they did not ask for.
-//
-// semver.IsValid rejects "(devel)" and "". Canonical differs from the
-// original exactly when there is build metadata, which is how "+dirty"
-// is caught - it is a suffix on an otherwise real tag.
+// Treat pseudo-versions and modified builds as local so the updater leaves
+// them alone.
 func pickVersion(ldflags, modver string) string {
 	switch {
 	case ldflags != "":
@@ -71,8 +48,6 @@ func rootCmd() *cobra.Command {
 		Short:        "{{ .Name }}",
 		SilenceUsage: true,
 		Args:         cobra.NoArgs,
-		// Bare `{{ .Name }}` starts the interface; without RunE cobra would
-		// print help, which is right for a CLI and wrong here.
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return run()
 		},
@@ -88,7 +63,6 @@ func rootCmd() *cobra.Command {
 	return root
 }
 
-// run is split from RunE so a test can build the model without a terminal.
 func run() error {
 	_, err := tea.NewProgram(newModel()).Run()
 	return err

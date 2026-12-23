@@ -4,53 +4,50 @@ Owned by {{ .Team }}.
 
 ## Usage
 
-TODO — what this service is for, and what it serves.
+TODO (describe the service and show an example request).
 
 ## Build
 
+Use Node.js 24 or later. CI runs 24.
+
 ```sh
-make build            # the production bundle, dist/server.js
-make run              # start it on :{{ .Port }}
-make run-dist         # the bundle, from an empty directory
+make build            # bundle the server into dist/server.js
+make run              # run server.ts on port {{ .Port }}
+make run-dist         # run a copy of the bundle in a temporary directory
 ```
 
-`make run` uses `npm start`, which passes flags the server needs; running
-`node server.ts` directly fails in ways that look like a code problem.
+Set `PORT` to change the port. `make run` installs dependencies as needed
+and starts `node server.ts` through `npm start`.
 
-`make run-dist` is the one worth knowing about. The image copies
-`dist/server.js` and nothing else — no `node_modules`, no source — so
-anything read from disk at runtime resolves in a repo checkout and 500s
-in the container. This reproduces the image's layout locally.
+Docker copies only the bundle to `/app/server.js`. Use `make run-dist`
+to catch imports that rely on the checkout or `node_modules`.
 
 ## Testing
 
-```sh
-make test             # typecheck, then the tests. What CI runs.
-```
-
-Add a service's own setup — a database, a seed step, extra env — to
-`Makefile.local`. It is not generated, so it survives a regenerate.
+Run `make test` to check types and run the Node tests, as CI does.
+Add your own targets in `Makefile.local`.
 
 ## API contract
 
-Write Fastify routes in `server.ts`. With `spec: true` in `config.yaml`,
-`make regen` creates a starter `openapi.yml` if missing and refreshes
-`package-lock.json`. Keep the contract in sync with the routes by hand.
-An existing spec stays intact. With `spec: false`, regen skips both steps.
+Keep `openapi.yml` in sync with the Fastify routes in `server.ts` by hand.
+With `spec: true` in `config.yaml`, `make regen` creates a missing spec and
+refreshes `package-lock.json`. With `spec: false`, it skips both steps.
 
-Call this service over HTTP. To consume a Go service's TypeScript
-client, add a dependency on its package in `package.json`.
+Call this service over HTTP. To use a sibling Go service's TypeScript
+client, add a `file:../<service>/clients/ts` dependency to `package.json`.
+`make deps` builds local packages that have a build script.
 
 ## Deploy
 
-CI builds and pushes an image on every push to `main`;
-argocd-image-updater rolls it out. Nothing to run by hand.
+Edit `config.yaml` and run `homelabctl render` to update the manifests
+under `deploy/{{ .Name }}/`. Commit the config and rendered files together.
 
 ```sh
-homelabctl check deploy   # manifests and config
-homelabctl status         # what Argo made of it
-homelabctl diff           # what would change in the GitOps repo
+homelabctl diff           # compare a fresh render with local files in deploy/
+homelabctl check deploy   # validate the manifests
+homelabctl status         # check Argo CD sync and health with cluster access
 ```
 
-Manifests are generated from `config.yaml` by `homelabctl render` —
-change the config, not `deploy/`.
+CI validates manifests and checks for changes to tracked files after
+rendering. It pushes successful `main` builds to GHCR. For registered
+services, Image Updater tracks the digest and Argo CD syncs the deployment.

@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// A binary that cannot name itself cannot update itself: runUpdate
-// refuses to act on "dev".
 func TestVersionAlwaysAnswers(t *testing.T) {
 	if version() == "" {
 		t.Error("version() is empty; it must fall back to the build info, then to \"dev\"")
@@ -15,25 +13,14 @@ func TestPickVersion(t *testing.T) {
 		name, ldflags, module, want string
 	}{
 		{"release binary", "v1.2.3", "v1.2.3", "v1.2.3"},
-		// go install sets no ldflags, but the module version it was
-		// installed at is embedded. Without this the binary reports
-		// "dev" and refuses to update itself.
 		{"go install", "", "v1.2.3", "v1.2.3"},
 		{"local go build", "", "(devel)", "dev"},
 		{"no build info at all", "", "", "dev"},
-		// A build from a working tree, which go embeds as a
-		// pseudo-version. It names no release, so updating from it
-		// would overwrite someone's own build.
 		{"pseudo-version", "", "v1.21.1-0.20261026015910-0fa740d72a1f", "dev"},
-		// What `go install` reports for an untagged module, and the
-		// form that slipped through a narrower check.
 		{"untagged pseudo-version", "", "v0.0.0-20261026020159-df3906439210", "dev"},
-		// A real prerelease tag is not a pseudo-version.
 		{"prerelease tag", "", "v1.2.3-rc1", "v1.2.3-rc1"},
 		{"dirty working tree", "", "v1.21.1-0.20261026015910-0fa740d72a1f+dirty", "dev"},
-		// A clean tag with +dirty appended: what go embeds for a
-		// working-tree build of a tagged checkout. IsPseudoVersion
-		// says no to this one, so Canonical has to catch it.
+		// Canonical strips +dirty even though IsPseudoVersion returns false.
 		{"tagged but dirty", "", "v0.1.0+dirty", "dev"},
 		{"not a version at all", "", "garbage", "dev"},
 		{"ldflags wins", "v9.9.9", "v1.2.3", "v9.9.9"},
@@ -82,7 +69,7 @@ func TestTheNewestOfOursWins(t *testing.T) {
 	}
 }
 
-// Releases cut before tags were namespaced are still installable.
+// The updater can still find the binary in older, unprefixed releases.
 func TestLegacyUnprefixedReleasesStayReachable(t *testing.T) {
 	if tagPrefix == "" {
 		t.Skip("no prefix, so nothing is legacy")
@@ -96,7 +83,6 @@ func TestLegacyUnprefixedReleasesStayReachable(t *testing.T) {
 	}
 }
 
-// /releases returns drafts and prereleases; /releases/latest did not.
 func TestDraftsAndPrereleasesAreSkipped(t *testing.T) {
 	got := pickRelease([]githubRelease{
 		testRelease(tagPrefix+"v3.0.0", true, false, assetName()),
@@ -108,7 +94,6 @@ func TestDraftsAndPrereleasesAreSkipped(t *testing.T) {
 	}
 }
 
-// The prefix must not reach semver, or every release reads as a downgrade.
 func TestTheVersionComparedHasNoPrefix(t *testing.T) {
 	if got := releaseVersion(tagPrefix + "v1.2.3"); got != "v1.2.3" {
 		t.Errorf("releaseVersion(%q) = %q, want v1.2.3", tagPrefix+"v1.2.3", got)

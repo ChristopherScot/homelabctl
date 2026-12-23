@@ -1,20 +1,11 @@
-// Production build: one file, no node_modules. Locally the service runs
-// `node server.ts` directly; the image runs a bundle because inlining
-// dependencies lets this service depend on a generated client in a
-// sibling directory via `file:` - a symlinked sibling cannot be copied
-// into an image, an inlined one does not need to be.
-//
-// The two paths are a real cost, so CI runs the BUNDLE, not just builds it.
+// Bundle sibling clients into dist/server.js. The image has no node_modules.
 import { defineConfig } from 'vite'
 
 export default defineConfig({
   build: {
     ssr: true,
-    // Matches the distroless runtime so Vite does not downlevel syntax.
     target: 'node22',
     outDir: 'dist',
-    // Sourcemap doubles the image's only layer for a trace pointing at
-    // inlined code.
     sourcemap: false,
     rollupOptions: {
       input: 'server.ts',
@@ -23,13 +14,10 @@ export default defineConfig({
         entryFileNames: 'server.js',
         inlineDynamicImports: true,
       },
-      // node: builtins stay external - they ARE the runtime.
       external: [/^node:/],
     },
   },
   ssr: {
-    // Without this Vite externalises dependencies and the image needs
-    // node_modules after all.
     noExternal: true,
   },
 })

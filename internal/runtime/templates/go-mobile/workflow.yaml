@@ -1,24 +1,9 @@
-# Builds an APK you can put on a phone, and a desktop binary for each
-# platform. Triggered by a VERSION change so a release is deliberate -
-# tests run on every push and PR.
-#
-# Android only. iOS is deliberately absent: an .ipa needs a macOS
-# runner, an Apple certificate and a provisioning profile, and without
-# a paid developer account the result expires after seven days. That
-# is a subscription and a weekly rebuild to install one app on one
-# phone, so this scaffolds the half that works.
 name: {{ .Name }}
 
 on:
   push:
     branches: [main]{{ if .PathFilter }}
-    # The same list for push and pull_request: a change to a path that
-    # only push lists first runs after it merges. That includes this
-    # file, so an edit to the workflow runs on its own PR.
-    #
-    # A sibling this builds against - a `replace ... => ../<name>` in
-    # go.mod - belongs in both lists too: a change there can break this
-    # build, and no other workflow builds this service against it.
+    # Add sibling modules from go.mod replace directives to both path filters.
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
   pull_request:{{ if .PathFilter }}
     paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
@@ -37,8 +22,6 @@ jobs:
 
 {{ .BuildSteps }}
   release:
-    # Every push to main, and any manual run; the step below
-    # decides whether there is actually a new version to publish.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: test
     runs-on: ubuntu-latest
@@ -47,38 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Ask GitHub whether this version is already released, instead of
-
-      # predicting from git history whether it ought to be.
-
-      #
-
-      # The old gate was `git diff --name-only HEAD~1 HEAD | grep -qx VERSION`
-
-      # and it was wrong three separate times: the path never matched in a
-
-      # monorepo, HEAD~1 does not resolve on a first commit, and a
-
-      # workflow_dispatch run is not a push. All three failed the same way -
-
-      # the gate stayed shut, no release was cut, and nothing said so, because
-
-      # a gate that does not open looks exactly like a commit that did not bump
-
-      # the version.
-
-      #
-
-      # Asking the registry has none of those cases. There is no history to
-
-      # walk, so there is nothing to get wrong about the shape of it, and a
-
-      # false negative cannot persist: if the release is missing, the next push
-
-      # to main cuts it. This is how Clever's wag does it - attempt the
-
-      # release, treat "already exists" as success.
-
+      # Checking the release itself works on the first commit and on retries.
       - name: Release unless this version is already published
 
         id: gate
@@ -93,13 +45,8 @@ jobs:
 
           tag="{{ if .PathFilter }}{{ .Name }}/{{ end }}$version"
 
-          # Only a definite 404 means "not released yet". An auth failure, a
-          # network blip or any other API error also exits non-zero, and
-          # treating those as not-found would re-release a version that already
-          # exists - and because softprops/action-gh-release UPDATES an existing
-          # release rather than failing, that silently overwrites published
-          # assets under a tag people have already installed. So anything that is
-          # not a clean yes or a clean 404 fails the job.
+          # Only "Not Found" means publish. Treating other errors as a missing
+          # release could overwrite existing assets.
           if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1); then
             echo "release already exists for $tag"
             go=false
@@ -124,52 +71,20 @@ jobs:
           cache: true
           cache-dependency-path: {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}go.sum
 
-      # JDK 17, despite Gio's install guide saying to use 8.
-      #
-      # That advice is stale. Modern build-tools ship a d8 compiled for
-      # class file 55, so a JDK 8 runtime cannot load it:
-      #
-      #   UnsupportedClassVersionError: com/android/tools/r8/D8 has been
-      #   compiled by a more recent version of the Java Runtime (class
-      #   file version 55.0) ... only recognizes up to 52.0
-      #
-      # sdkmanager independently refuses anything below 17. And the
-      # reason 8 was ever needed does not apply: gogio invokes javac
-      # with an explicit "-source 1.8 -target 1.8", so the bytecode it
-      # produces is Java 8 whatever JDK compiles it.
+      # JDK 8 cannot load newer versions of D8.
       - uses: actions/setup-java@v4
         if: steps.gate.outputs.go == 'true'
         with:
           distribution: temurin
           java-version: "17"
 
-      # The NDK is what cross-compiles the Go code for the phone's CPU;
-      # the runner already has platforms and build-tools preinstalled.
-      #
-      # Pinning versions here is advisory at best: gogio calls
-      # latestPlatform and latestTools, so it uses whatever newest is on
-      # disk regardless of what this asks for.
       - uses: android-actions/setup-android@v3
         if: steps.gate.outputs.go == 'true'
         with:
           packages: 'platforms;android-34 build-tools;34.0.0 ndk;26.1.10909125'
-      # One command, the same one a person runs. The APK needs a
-      # four-part version, a repack because gogio compresses the native
-      # libraries, and a re-sign after that - all of which live in the
-      # Makefile, so a break shows up locally rather than only on main.
-      #
-      # A debug key is enough for a phone to install after allowing
-      # unknown sources - no Play Console, no certificate. The cost:
-      # Android identifies an app by (app id, signing key) and CI
-      # generates a fresh key each run, so upgrading over a previous
-      # install is REFUSED and you uninstall first. A keystore in Vault
-      # is the upgrade path when this stops being a toy.
-      #
-      # VERSION_CODE is Android's integer versionCode, which must
-      # increase on every release or a phone refuses the upgrade as a
-      # downgrade. github.run_number only ever goes up; deriving it from
-      # VERSION would mean encoding a fourth number by hand and never
-      # being allowed to get it wrong.
+      # The run number increases the Android version code. For in-place
+      # upgrades, reuse a signing key across runners. Fresh runners generate
+      # different debug keys.
       - name: Build the APK
         if: steps.gate.outputs.go == 'true'
         working-directory: {{ if .PathFilter }}{{ .PathFilter }}{{ else }}.{{ end }}
@@ -183,12 +98,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.go == 'true'
         with:
-          # Prefixed in a monorepo, because releases are per REPOSITORY
-          # and the siblings each cut their own. Sharing one namespace
-          # made `latest` mean "whichever service released last", and
-          # two services reaching the same number attached their assets
-          # to ONE release where the second checksums.txt overwrote the
-          # first. A dedicated repo has one release line, so no prefix.
+          # Prefix monorepo tags so tools at the same version can each publish
+          # checksums.txt.
           tag_name: {{ if .PathFilter }}{{ .Name }}/{{ end }}${{ "{{" }} steps.gate.outputs.version {{ "}}" }}
           files: |
             {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}{{ .Name }}.apk
@@ -196,11 +107,10 @@ jobs:
           body: |
             ## Install on Android
 
-            Download `{{ .Name }}.apk` below and open it on your phone.
-            Android will ask permission to install from this source the
-            first time.
+            CI signs each release with a new debug key. If you have an
+            earlier build, back up any app data you need and uninstall
+            that build first. Android requires matching signing keys for
+            an in-place upgrade.
 
-            **Signed with a throwaway debug key**, which CI regenerates
-            on every release. Android refuses to upgrade an app whose
-            signing key changed, so uninstall the previous version
-            before installing this one.
+            Download `{{ .Name }}.apk` and open it on your phone.
+            Android may ask permission to install from this source.

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import { app, floor } from './server.ts'
 
-// app.inject() drives the real routes and hooks without binding a port.
 after(() => app.close())
 
 test('healthz reports ok', async () => {
@@ -28,14 +27,11 @@ test('metrics are exposed in Prometheus format', async () => {
   const res = await app.inject({ method: 'GET', url: '/metrics' })
 
   assert.equal(res.statusCode, 200)
-  // String() because a header can be absent; assert.match would throw
-  // on undefined rather than fail readably.
   assert.match(String(res.headers['content-type']), /text\/plain/)
   assert.match(res.body, /http_requests_total\{[^}]*route="\/"/)
   assert.match(res.body, /nodejs_heap_size_total_bytes/)
 })
 
-// A raw URL as a label would write out caller-controlled path segments.
 test('an unrouted path is never used as a label', async () => {
   await app.inject({ method: 'GET', url: '/secret-token-value/deadbeef' })
   const res = await app.inject({ method: 'GET', url: '/metrics' })
@@ -44,8 +40,6 @@ test('an unrouted path is never used as a label', async () => {
   assert.match(res.body, /http_requests_total\{[^}]*route="other"/)
 })
 
-// The client floor, off unless MIN_VERSION is set. Every FAIL OPEN case
-// matters more than the refusal.
 test('the client floor refuses only what it should', async () => {
   const cases: Array<[string, string, string, number]> = [
     ['no floor set', '', '0.1.0', 200],
@@ -72,8 +66,6 @@ test('the client floor refuses only what it should', async () => {
   }
 })
 
-// If a raised floor blocked /healthz the pod would fail probes and
-// crashloop. Alloy is the same for /metrics.
 test('probes and metrics survive an impossible floor', async () => {
   const was = floor.minVersion
   floor.minVersion = '99.99.99'
@@ -82,8 +74,7 @@ test('probes and metrics survive an impossible floor', async () => {
       const res = await app.inject({
         method: 'GET',
         url,
-        // A version is sent on purpose: without one, fail-open would
-        // pass whether or not these routes are excluded.
+        // A missing header would bypass the check on any route.
         headers: { 'client-version': '0.0.1' },
       })
       assert.notEqual(res.statusCode, 410, `${url} must never be refused`)
