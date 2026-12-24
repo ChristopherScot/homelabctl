@@ -119,15 +119,12 @@ func TestCLIRuntimesShipSelfUpdate(t *testing.T) {
 	}
 }
 
-func TestMonorepoWorkflowIsPathFiltered(t *testing.T) {
+func TestMonorepoWorkflowWorksInTheServiceDirectory(t *testing.T) {
 	r, _ := Get("go-service")
 	p := testParams()
 	p.PathFilter = "services/svc"
 	a := r.Artifacts(p)
 
-	if !strings.Contains(a.Workflow, "services/svc/**") {
-		t.Error("monorepo workflow has no path filter; every push would rebuild every service")
-	}
 	if !strings.Contains(a.Workflow, "working-directory: services/svc") {
 		t.Error("monorepo workflow does not set working-directory")
 	}
@@ -141,7 +138,6 @@ func TestMonorepoCLIWorkflowIsScopedToItsDirectory(t *testing.T) {
 	a := r.Artifacts(p)
 
 	for _, want := range []string{
-		"services/svc/**",
 		"working-directory: services/svc",
 		"head -n1 services/svc/VERSION",
 		`tag="svc/$version"`,

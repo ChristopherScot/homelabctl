@@ -118,10 +118,11 @@ from older Vite configs and `--preserve-symlinks` from Node scripts.
 Those settings point watchers at the link in `node_modules`. Check
 separate browser builds too. Regen leaves these settings alone.
 
-Add `services/hello/**` to both the `push` and `pull_request` path filters
-in `.github/workflows/web.yaml`. Otherwise an API-only change can skip
-the consumer's type checks. Vite can build a bundle even when a renamed
-field breaks those checks.
+Add `services/hello` to `SIBLINGS` in the `changes` job of
+`.github/workflows/web.yaml`. Otherwise an API-only change can skip the
+consumer's type checks. Vite can build a bundle even when a renamed field
+breaks those checks. When `services/hello` changes, CI runs the web
+tests and does not push an image.
 
 ### Updating an older service
 

@@ -136,6 +136,7 @@ func (e embedded) Artifacts(p Params) Artifacts {
 		a.Dockerfile = e.render("Dockerfile", p)
 	}
 	p.BuildSteps = e.buildSteps(p)
+	p.ChangesJob = e.changesJob(p)
 	// The workflow bypasses renderFiles, so it needs its own variant
 	// selection.
 	a.Workflow = e.render(e.swap("workflow.yaml", p), p)
@@ -149,6 +150,15 @@ func (e embedded) Artifacts(p Params) Artifacts {
 
 func (e embedded) buildSteps(p Params) string {
 	return strings.TrimRight(e.render("steps.yaml", p), "\n") + "\n"
+}
+
+// changesJob starts with a newline so workflows can place it right after
+// "jobs:" and render nothing in a dedicated repository.
+func (e embedded) changesJob(p Params) string {
+	if p.PathFilter == "" {
+		return ""
+	}
+	return "\n" + strings.TrimRight(e.render("shared/changes_job.yaml", p), "\n") + "\n"
 }
 
 func (e embedded) renderFiles(p Params) []File {

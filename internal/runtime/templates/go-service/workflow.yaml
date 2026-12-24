@@ -2,21 +2,28 @@ name: build {{ .Name }}
 
 on:
   push:
-    branches: [main]{{ if .PathFilter }}
-    # Add sibling modules from go.mod replace directives to both path filters.
-    paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
-  pull_request:{{ if .PathFilter }}
-    paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
-# Cancel older builds on the same ref to limit races publishing :latest.
+# A new run for a pull request cancels the older run. Every other run gets
+# its own group, so a later merge cannot cancel an earlier merge's run.
 concurrency:
-  group: ${{ "{{" }} github.workflow {{ "}}" }}-${{ "{{" }} github.ref {{ "}}" }}
+  group: ${{ "{{" }} github.workflow {{ "}}" }}-${{ "{{" }} github.event_name == 'pull_request' && github.ref || github.run_id {{ "}}" }}
   cancel-in-progress: true
 
-jobs:
-  build:
+jobs:{{ .ChangesJob }}
+  build:{{ if .PathFilter }}
+    name: build {{ .Name }}
+    needs: changes
+    if: {{ .TestCondition }}{{ end }}
     runs-on: ubuntu-latest
+    # Builds for one ref run one at a time. With queue: max, a new build
+    # waits and does not replace a waiting build, so every merge's build
+    # runs. GitHub does not promise to run them in merge order.
+    concurrency:
+      group: ${{ "{{" }} github.workflow {{ "}}" }}-publish-${{ "{{" }} github.ref {{ "}}" }}
+      queue: max
     permissions:
       contents: read
       packages: write{{ if .PathFilter }}
@@ -55,7 +62,7 @@ jobs:
       # For another registry, update image.repository and this login step.
       # Overwriting the workflow with init discards local edits.
       - uses: docker/login-action@v3
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request'{{ if .PathFilter }} && {{ .PublishCondition }}{{ end }}
         with:
           registry: ghcr.io
           username: ${{ "{{" }} github.actor {{ "}}" }}
@@ -75,7 +82,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: {{ .Context }}
-          push: ${{ "{{" }} github.event_name != 'pull_request' {{ "}}" }}
+          push: ${{ "{{" }} github.event_name != 'pull_request'{{ if .PathFilter }} && {{ .PublishCondition }}{{ end }} {{ "}}" }}
           tags: ${{ "{{" }} steps.meta.outputs.tags {{ "}}" }}
           labels: ${{ "{{" }} steps.meta.outputs.labels {{ "}}" }}
           cache-from: type=gha
@@ -84,8 +91,8 @@ jobs:
   # This tag releases a root Go module. Nested modules need path-prefixed
   # tags.
   tag:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'{{ if .PathFilter }} && {{ .PublishCondition }}{{ end }}
+    needs: {{ if .PathFilter }}[changes, build]{{ else }}build{{ end }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

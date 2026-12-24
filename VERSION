@@ -1,5 +1,6 @@
-v1.22.15
+v1.22.16
 
+v1.22.16 monorepo workflows start on every change, and a changes job skips build and test when neither the service nor its SIBLINGS changed, so main can require those checks; only a change in the service's own files publishes; a merge never cancels a build
 v1.22.15 node-service `npm run dev` watches server.ts, so a new scaffold serves without a dist/ build; `dev:fast`, `start:dist` and `concurrently` are gone
 v1.22.14 go-mobile uses the same Android tool checks for make apk-check and APK builds
 v1.22.13 node-service vite config stops preserving symlinks, so `npm run dev` rebuilds when a file: client does

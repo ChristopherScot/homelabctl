@@ -196,6 +196,13 @@ can read the [container package](https://docs.github.com/en/packages/working-wit
 Private images need registry credentials even when the workflow can
 push them.
 
+In a monorepo, each service's workflow runs on every pull request and
+push. Its jobs skip when neither the service nor a directory in
+`SIBLINGS` changed. Only a change to the service's own files publishes an
+image, tag or release. To block merges that fail CI, require the
+`build <name>` check for a service or `test <name>` for a tool or app.
+GitHub counts a skipped job as passing.
+
 ### Register with Argo CD
 
 Keep a checkout of the homelab GitOps repo at `~/homelab` or set

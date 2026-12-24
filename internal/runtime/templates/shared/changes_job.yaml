@@ -1,0 +1,84 @@
+  # GitHub leaves a required check pending when trigger path filters skip
+  # its workflow, so this workflow starts on every change. This job finds
+  # what changed, and the other jobs skip when they have nothing to do.
+  # GitHub counts a skipped job as passing.
+  changes:
+    runs-on: ubuntu-latest
+    # On a timeout, the tests run and nothing publishes.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      test: ${{ "{{" }} steps.diff.outputs.test {{ "}}" }}
+      publish: ${{ "{{" }} steps.diff.outputs.publish {{ "}}" }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - id: diff
+        name: Check for changes to this service
+        env:
+          EVENT: ${{ "{{" }} github.event_name {{ "}}" }}
+          BEFORE: ${{ "{{" }} github.event.before {{ "}}" }}
+          # Paths are relative to the repository root, one per line.
+          # When a file here changes, the jobs test and publish the service.
+          OWN: |
+            {{ .PathFilter }}
+            .github/workflows/{{ .Name }}.yaml
+          # List the directories that this service builds from but does not
+          # own, such as go.mod replace targets and file: dependencies. When
+          # a file there changes, the jobs test the service and publish
+          # nothing.
+          SIBLINGS: |
+        run: |
+          base=
+          case "$EVENT" in
+            # The checkout is the pull request's merge commit. Its first
+            # parent is the base branch, so the diff covers the whole pull
+            # request.
+            pull_request)
+              base=HEAD^1
+              ;;
+            push)
+              if git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
+                git fetch --quiet --no-tags --depth=1 origin "$BEFORE"; then
+                base=$BEFORE
+              fi
+              ;;
+          esac
+
+          # changed prints whether a file under the listed paths changed.
+          # When git cannot read the diff, it prints true so that the jobs
+          # run.
+          changed() {
+            local paths=() path files
+            while read -r path; do
+              if [ -n "$path" ]; then
+                paths+=("$path")
+              fi
+            done <<< "$1"
+            if [ "${#paths[@]}" -eq 0 ]; then
+              echo false
+            elif [ -n "$base" ] && files=$(git diff --name-only "$base" HEAD -- "${paths[@]}"); then
+              if [ -n "$files" ]; then
+                printf '%s\n' "$files" >&2
+                echo true
+              else
+                echo false
+              fi
+            else
+              echo true
+            fi
+          }
+
+          publish=$(changed "$OWN")
+          test=$publish
+          if [ "$(changed "$SIBLINGS")" = true ]; then
+            test=true
+          fi
+          echo "test=$test publish=$publish"
+          {
+            echo "test=$test"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
