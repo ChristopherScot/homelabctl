@@ -183,24 +183,24 @@ before publishing it.
 
 ## Releasing clients
 
+After a successful build on a push to `main`, CI reads `info.version`
+with `yq`, tags the commit and publishes the npm client from that tag.
+CI skips a version that is already tagged and on npm.
+
 ### Go module tags
 
-After a successful build on a push to `main`, CI reads `info.version`
-with `yq` and creates the repository tag `v<version>` if missing.
-Copy the [tag step](../../internal/runtime/templates/go-service/workflow.yaml)
-into older workflows that use `grep` and `awk`. It handles quoted versions.
-
-In a monorepo, Go requires a [directory prefix](https://go.dev/ref/mod#vcs-version)
-for nested modules. A sibling may already have used `v0.2.0` on another
-commit. Tag the release commit for `services/myservice/go.mod` as
-`services/myservice/v0.2.0`. Consumers can then run
+A service in its own repository gets the tag `v0.2.0`. In a monorepo,
+Go requires a [directory prefix](https://go.dev/ref/mod#vcs-version), so
+the tag is `services/myservice/v0.2.0` and each service releases on its
+own. Consumers can then run
 `go get github.com/Example/tools/services/myservice/api@v0.2.0`.
 
 ### npm packages
 
 The package is public. Sign in to npm with an account that can publish
-under the generated scope. For the first release, run this from the service
-directory. `npm ci` installs the compiler that the `prepack` script needs.
+under the generated scope. Before the first push to `main`, run this from the
+service directory. CI can't publish a package that doesn't exist yet.
+`npm ci` installs the compiler that the `prepack` script needs.
 
 ```sh
 (cd clients/ts && npm ci && npm publish)
@@ -217,19 +217,30 @@ npm trust github @example/myservice-client \
   --file publish.yaml --repo Example/myservice --allow-publish
 ```
 
-For later versions, wait for the build to pass and run
+For later versions, the `tag` job starts
 [`publish.yaml`](../../internal/runtime/templates/go-service/publish.yaml)
-manually on the release tag. In a monorepo, use the service's module tag.
+on the release tag and waits for it. If publishing fails, the `tag` job
+fails too. Fix the cause and re-run the job, or run the workflow yourself.
 
 ```sh
 gh workflow run publish.yaml --ref services/myservice/v0.2.0
 ```
 
-The workflow also listens for `v*` tag pushes. The build pushes tags with
-`GITHUB_TOKEN`, and [GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
+The tag selects one client. The workflow fails on a branch, or on a tag
+that doesn't match the client's version. Prereleases get the npm tag `next`.
 
-Each run attempts to publish every generated client version missing
-from npm. Check the log for your package and version.
+### Updating an existing repository
+
+`regen` leaves workflows alone. Copy the
+[`tag` job](../../internal/runtime/templates/go-service/workflow.yaml) and
+`publish.yaml` together. If only the `tag` job is new, GitHub rejects its
+request to an older `publish.yaml`, which would publish every client in the
+repository.
+
+In a monorepo, the first push with the new job releases the current
+`info.version` if its prefixed tag is missing. An unprefixed `v<version>`
+tag doesn't prevent that. To release a new version instead, bump it in the
+same pull request.
 
 ## Deploying
 

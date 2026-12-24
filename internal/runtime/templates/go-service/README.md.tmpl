@@ -120,24 +120,23 @@ api.WithTransport(otelhttp.NewTransport(http.DefaultTransport))
 
 ## Releasing clients
 
-After a push to `main` passes the build, CI creates the repository tag
-`v<info.version>` if it doesn't exist.
-{{ if .PathFilter }}
-This Go module lives under `{{ .PathFilter }}/`. Go requires a
-[directory-prefixed tag](https://go.dev/ref/mod#vcs-version) such as
-`{{ .PathFilter }}/v0.2.0` to release it. The build workflow only
-creates the repository tag. A sibling service may already have used
-it for a different commit. Create the module tag on this service's
-release commit and choose that tag when publishing the npm client.
-{{ end }}
-For the first public release, sign in to npm with publish access to
-`@{{ .NPMScope }}`. Push the workflow, then run this from the service directory.
+Bump `info.version` in `openapi.yml`, run `make regen` and commit the
+result. After the build passes on `main`, CI tags that commit
+`{{ if .PathFilter }}{{ .PathFilter }}/{{ end }}v<info.version>` and runs `publish.yaml` on the tag to publish
+the npm client.{{ if .PathFilter }} Go requires the
+[directory prefix](https://go.dev/ref/mod#vcs-version) to find this module.
+Sibling services release on their own versions.{{ end }} Prereleases get the npm tag `next`.
+
+npm needs the package to exist before CI can publish it. Before the first
+push to `main`, sign in to npm with publish access to `@{{ .NPMScope }}`
+and run this from the service directory. If CI ran first, its `tag` job
+fails. Publish, then re-run that job.
 
 ```sh
 (cd clients/ts && npm ci && npm publish)
 ```
 
-For later releases, configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
+Then configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
 Use npm 11.15 or later for `--allow-publish`. Keep the npm scope
 lowercase and match the spelling of the GitHub owner and repository.
 
@@ -146,12 +145,9 @@ npm trust github {{ .NPMPackage }} \
   --file publish.yaml --repo {{ .Owner }}/{{ .RepoName }} --allow-publish
 ```
 
-After CI builds a new version, check that the tag points to the
-intended commit and run `publish.yaml` manually on that tag in GitHub Actions.
-It listens for `v*` tag pushes, but CI uses `GITHUB_TOKEN`. GitHub
-[skips push workflows triggered by that token](https://docs.github.com/en/actions/concepts/security/github_token).
-Each run checks every `clients/ts` package in the repository and skips
-versions already on npm.
+If publishing fails, the `tag` job fails. Fix the cause, then re-run the
+job. If the fix changes a file, release a new version, because the tag keeps
+the old commit.
 
 Install a specific release with either command.
 

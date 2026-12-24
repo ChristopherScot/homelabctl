@@ -1,30 +1,33 @@
-# npm trusts this filename for every service in the repo.
+# All TypeScript clients share publish.yaml. npm trusted publishing checks
+# this filename.
 name: publish
 
 on:
-  push:
-    tags: ['v*', 'services/*/v*']
+  # Service workflows start this on a client's release tag. To retry by hand,
+  # run it on that tag.
   workflow_dispatch:
     inputs:
       package:
-        description: Expected npm package name
+        description: Expected npm package name (optional)
         type: string
-        required: true
+
+# Two builds can ask for the same tag. The second waits, then finds the
+# version on npm.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
   npm:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Lets this job request an OIDC token, which is how npm trusted
-      # publishing authenticates. It grants no write access to anything.
+      # Lets npm verify this workflow without a stored token.
       id-token: write
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          # 24 for npm >= 11.5.1, which trusted publishing requires.
           node-version: 24
           registry-url: https://registry.npmjs.org
 
@@ -35,30 +38,38 @@ jobs:
           set -euo pipefail
 
           # v1.2.3 selects clients/ts. services/catalog/v1.2.3 selects
-          # services/catalog/clients/ts, even if a sibling is unpublished.
-          if [[ ! "$GITHUB_REF" =~ ^refs/tags/(services/[^/]+/)?v([^/]+)$ ]]; then
-            echo "::error::Run publish.yaml on a client version tag"
+          # services/catalog/clients/ts and leaves sibling services alone.
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/(.+/)?v([^/]+)$ ]]; then
+            echo "::error::Run publish.yaml on a client version tag, not $GITHUB_REF"
             exit 1
           fi
-          cd "${BASH_REMATCH[1]}clients/ts"
+          dir="${BASH_REMATCH[1]}clients/ts"
+          tagged="${BASH_REMATCH[2]}"
+          if [ ! -f "$dir/package.json" ]; then
+            echo "::error::$GITHUB_REF has no client at $dir"
+            exit 1
+          fi
+
+          cd "$dir"
           name=$(node -p "require('./package.json').name")
           version=$(node -p "require('./package.json').version")
           if [[ -n "$EXPECTED_PACKAGE" && "$name" != "$EXPECTED_PACKAGE" ]]; then
             echo "::error::Expected $EXPECTED_PACKAGE, found $name"
             exit 1
           fi
-          if [[ "$version" != "${BASH_REMATCH[2]}" ]]; then
+          if [ "$version" != "$tagged" ]; then
             echo "::error::$name@$version does not match $GITHUB_REF"
             exit 1
           fi
 
           if npm view "$name@$version" version >/dev/null 2>&1; then
-            echo "$name@$version already on npm"
+            echo "$name@$version is already on npm"
             exit 0
           fi
 
-          # The prepack script needs TypeScript from devDependencies.
+          # prepack needs the TypeScript compiler from devDependencies.
           npm ci --no-audit --no-fund
+          # npm refuses a prerelease without an explicit dist-tag.
           if [[ "$version" == *-* ]]; then
             npm publish --provenance --tag next
           else
