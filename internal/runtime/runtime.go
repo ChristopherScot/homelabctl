@@ -37,11 +37,31 @@ type Params struct {
 
 	Image string
 
-	// PathFilter is the service directory for monorepo CI path filters and
-	// build paths. It is empty in a dedicated repository.
+	// PathFilter is the service directory in a monorepo. CI builds in it and
+	// watches it for changes. It is empty in a dedicated repository.
 	PathFilter string
 
 	BuildSteps string
+
+	// ChangesJob is the workflow job that decides whether the service or a
+	// sibling it builds from changed. It is empty in a dedicated repository,
+	// where every change belongs to the service.
+	ChangesJob string
+}
+
+// TestCondition is the if: condition for a monorepo job that tests the
+// service. The job runs when the service or a sibling changed. GitHub
+// reports success for a job that its condition skips, so a required check
+// passes when neither changed. If the changes job fails, the job runs.
+func (p Params) TestCondition() string {
+	return "${{ !cancelled() && needs.changes.outputs.test != 'false' }}"
+}
+
+// PublishCondition limits image pushes, tags and releases in a monorepo to
+// changes in the service's own files, so a sibling change cannot deploy or
+// release the service. Use it inside other conditions.
+func (p Params) PublishCondition() string {
+	return "needs.changes.outputs.publish != 'false'"
 }
 
 // HeyAPIVersion keeps @hey-api/openapi-ts in the generated package.json at the

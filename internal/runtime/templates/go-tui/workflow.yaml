@@ -2,15 +2,15 @@ name: {{ .Name }}
 
 on:
   push:
-    branches: [main]{{ if .PathFilter }}
-    # Add sibling modules from go.mod replace directives to both path filters.
-    paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
-  pull_request:{{ if .PathFilter }}
-    paths: ['{{ .PathFilter }}/**', '.github/workflows/{{ .Name }}.yaml']{{ end }}
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
-jobs:
-  test:
+jobs:{{ .ChangesJob }}
+  test:{{ if .PathFilter }}
+    name: test {{ .Name }}
+    needs: changes
+    if: {{ .TestCondition }}{{ end }}
     runs-on: ubuntu-latest
     permissions:
       contents: read{{ if .PathFilter }}
@@ -23,8 +23,8 @@ jobs:
       - uses: actions/checkout@v4
 {{ .BuildSteps }}
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'){{ if .PathFilter }} && {{ .PublishCondition }}{{ end }}
+    needs: {{ if .PathFilter }}[changes, test]{{ else }}test{{ end }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -72,8 +72,10 @@ v0.1.0 Initial release
 ```
 
 Commit `VERSION` with the code. CI tests and builds pull requests and
-pushes to `main`. In a monorepo, add sibling module paths to both
-workflow filters. By default they cover the project and its workflow.
+pushes to `main`. In a monorepo, the jobs run only when the project or
+its workflow changes. Add sibling module paths, such as `go.mod` replace
+targets, to `SIBLINGS` in the workflow's `changes` job. When a sibling
+changes, CI runs the tests and does not release.
 
 On `main`, CI checks for a GitHub release tagged `v0.2.0`
 (`mytool/v0.2.0` in a monorepo). It publishes only if the release is
