@@ -1,5 +1,6 @@
-v1.22.14
+v1.22.15
 
+v1.22.15 node-service `npm run dev` watches server.ts, so a new scaffold serves without a dist/ build; `dev:fast`, `start:dist` and `concurrently` are gone
 v1.22.14 go-mobile uses the same Android tool checks for make apk-check and APK builds
 v1.22.13 node-service vite config stops preserving symlinks, so `npm run dev` rebuilds when a file: client does
 v1.22.12 the rendered kustomization.yaml header and render --help say image-updater records the digest on the live Argo Application, not in git; check deploy wants a top-level images: key, not the word in a comment; diff ignores comments, so render and git diff show the new header
