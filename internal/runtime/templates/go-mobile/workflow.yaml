@@ -102,7 +102,6 @@ jobs:
       # than this build. git push does not move an existing tag, so a tag on a
       # different commit stops the job before the upload.
       - name: Tag the commit this job built
-        id: tag
         if: steps.gate.outputs.go == 'true'
         env:
           TAG: ${{ "{{" }} steps.gate.outputs.tag {{ "}}" }}
