@@ -52,8 +52,8 @@ func TestMonorepoWorkflowRunsOnItsOwnPullRequest(t *testing.T) {
 					t.Fatalf("workflow is not YAML: %v", err)
 				}
 				for _, event := range []string{"push", "pull_request"} {
-					if _, ok := wf.On[event]["paths"]; ok {
-						t.Errorf("on.%s has a path filter, so a required check from this workflow can stay pending", event)
+					if _, ok := wf.On[event]; !ok {
+						t.Errorf("the workflow does not start on %s", event)
 					}
 				}
 

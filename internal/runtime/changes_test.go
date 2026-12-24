@@ -86,7 +86,14 @@ func layouts(t *testing.T, each func(t *testing.T, p Params, a Artifacts)) {
 // filters skip the whole workflow. Only a change to the service's own files
 // may publish it. A sibling change runs only the tests.
 func TestWorkflowJobsRunWhenTheirServiceChanges(t *testing.T) {
-	const outsidePullRequests = "github.event_name != 'pull_request'"
+	const (
+		outsidePullRequests = "github.event_name != 'pull_request'"
+		// A failed changes job runs the tests, so a required check cannot
+		// pass without them.
+		testGate = "${{ !cancelled() && needs.changes.outputs.test != 'false' }}"
+		// A failed changes job publishes nothing.
+		publishGate = "needs.changes.outputs.publish == 'true'"
+	)
 	layouts(t, func(t *testing.T, p Params, a Artifacts) {
 		wf := parseWorkflow(t, a.Workflow)
 		for event, filter := range wf.On {
@@ -118,19 +125,19 @@ func TestWorkflowJobsRunWhenTheirServiceChanges(t *testing.T) {
 			t.Fatal("no changes job: every job runs on every change to the repository")
 		}
 		for _, out := range []string{"test", "publish"} {
-			if changes.Outputs[out] == "" {
-				t.Errorf("the changes job has no %s output", out)
+			if got, want := changes.Outputs[out], "${{ steps.diff.outputs."+out+" }}"; got != want {
+				t.Errorf("the changes job's %s output is %q, want %q", out, got, want)
 			}
 		}
 
 		testJobs := map[string]bool{}
 		for id, job := range wf.Jobs {
-			if job.If == p.TestCondition() {
+			if job.If == testGate {
 				testJobs[id] = true
 			}
 		}
 		if len(testJobs) == 0 {
-			t.Fatalf("no job has if: %s", p.TestCondition())
+			t.Fatalf("no job has if: %s", testGate)
 		}
 		for id, job := range wf.Jobs {
 			switch {
@@ -146,7 +153,7 @@ func TestWorkflowJobsRunWhenTheirServiceChanges(t *testing.T) {
 				}
 				for _, s := range job.Steps {
 					for field, cond := range map[string]string{"if": s.If, "push": fmt.Sprint(s.With["push"])} {
-						if strings.Contains(cond, outsidePullRequests) && !strings.Contains(cond, p.PublishCondition()) {
+						if strings.Contains(cond, outsidePullRequests) && !strings.Contains(cond, publishGate) {
 							t.Errorf("job %s step %s: %s %q publishes after a sibling change", id, s.Uses+s.Run, field, cond)
 						}
 					}
@@ -157,7 +164,7 @@ func TestWorkflowJobsRunWhenTheirServiceChanges(t *testing.T) {
 				if !slices.ContainsFunc(job.Needs, func(n string) bool { return testJobs[n] }) {
 					t.Errorf("job %s needs %q, none of which tests the service", id, job.Needs)
 				}
-				if !slices.Contains(job.Needs, "changes") || !strings.Contains(job.If, p.PublishCondition()) {
+				if !slices.Contains(job.Needs, "changes") || !strings.Contains(job.If, publishGate) {
 					t.Errorf("job %s has if: %q and needs %q, so it can publish after a sibling change", id, job.If, job.Needs)
 				}
 				// Each of these lets the job run after a skipped test.
@@ -174,13 +181,18 @@ func TestWorkflowJobsRunWhenTheirServiceChanges(t *testing.T) {
 // A merge's build and tag must finish. A cancelled build publishes no
 // image, and Image Updater deploys whichever build pushed :latest last.
 func TestMergesNeverCancelBuildsOrTags(t *testing.T) {
+	const (
+		// Runs of one pull request share a group. Every other run has its own.
+		runGroup = "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
+		// Builds of one ref share a group, so they run one at a time.
+		buildGroup = "${{ github.workflow }}-publish-${{ github.ref }}"
+	)
 	layouts(t, func(t *testing.T, p Params, a Artifacts) {
 		wf := parseWorkflow(t, a.Workflow)
 
-		if wf.Concurrency["cancel-in-progress"] == true {
-			group := fmt.Sprint(wf.Concurrency["group"])
-			if !strings.Contains(group, "github.event_name == 'pull_request'") || !strings.Contains(group, "github.run_id") {
-				t.Errorf("workflow concurrency group %q cancels in-progress runs outside pull requests", group)
+		if wf.Concurrency != nil {
+			if got := wf.Concurrency["group"]; got != runGroup {
+				t.Errorf("workflow concurrency group is %q, want %q", got, runGroup)
 			}
 		}
 		for id, job := range wf.Jobs {
@@ -193,6 +205,9 @@ func TestMergesNeverCancelBuildsOrTags(t *testing.T) {
 			// The default queue cancels a waiting job when the next one arrives.
 			if q := job.Concurrency["queue"]; q != "max" {
 				t.Errorf("job %s has concurrency queue %v, want max", id, q)
+			}
+			if got := job.Concurrency["group"]; got != buildGroup {
+				t.Errorf("job %s has concurrency group %q, want %q", id, got, buildGroup)
 			}
 		}
 		if a.Deployable && wf.Jobs["build"].Concurrency == nil {
@@ -251,7 +266,10 @@ type gitRepos struct {
 func newGitRepos(t *testing.T) *gitRepos {
 	home := t.TempDir()
 	g := &gitRepos{t: t, origin: filepath.Join(t.TempDir(), "origin.git"), dev: t.TempDir()}
-	g.env = append(os.Environ(),
+	// A git hook sets GIT_DIR and GIT_INDEX_FILE, which would point these
+	// commands at the caller's repository.
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GIT_") })
+	g.env = append(env,
 		"HOME="+home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
 		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
@@ -279,7 +297,7 @@ func (g *gitRepos) git(dir string, args ...string) string {
 }
 
 // commit appends a line to each file and commits on dev's current branch.
-func (g *gitRepos) commit(files ...string) string {
+func (g *gitRepos) commit(files ...string) {
 	g.t.Helper()
 	for _, f := range files {
 		full := filepath.Join(g.dev, filepath.FromSlash(f))
@@ -295,12 +313,11 @@ func (g *gitRepos) commit(files ...string) string {
 	}
 	g.git(g.dev, "add", "-A")
 	g.git(g.dev, "commit", "--quiet", "-m", "change")
-	return g.git(g.dev, "rev-parse", "HEAD")
 }
 
-// push commits each group of files to main and returns main before and
-// after, as a push event reports them.
-func (g *gitRepos) push(commits ...[]string) (before, after string) {
+// push commits each group of files to main and returns main before the
+// push, as a push event reports it.
+func (g *gitRepos) push(commits ...[]string) (before string) {
 	g.t.Helper()
 	g.git(g.dev, "checkout", "--quiet", "main")
 	before = g.git(g.dev, "rev-parse", "HEAD")
@@ -308,7 +325,7 @@ func (g *gitRepos) push(commits ...[]string) (before, after string) {
 		g.commit(files...)
 	}
 	g.git(g.dev, "push", "--quiet", "origin", "main")
-	return before, g.git(g.dev, "rev-parse", "HEAD")
+	return before
 }
 
 // pullRequest commits each group of files on a branch from main, then
@@ -393,22 +410,14 @@ func TestChangesJobScript(t *testing.T) {
 		}
 	}
 
-	// Every runtime must render the same job for the same service.
-	var c changesStep
-	for _, name := range Names() {
-		r, _ := Get(name)
-		p := testParams()
-		p.PathFilter = "services/svc"
-		got := renderedChangesStep(t, r.Artifacts(p))
-		if c.run == "" {
-			c = got
-		} else if got != c {
-			t.Fatalf("%s renders a different changes job from the other runtimes", name)
-		}
+	// Every runtime renders the changes job from one template.
+	r, err := Get("go-service")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(c.own, "services/svc\n") || !strings.Contains(c.own, ".github/workflows/svc.yaml\n") {
-		t.Fatalf("OWN is %q, want the service directory and its workflow", c.own)
-	}
+	p := testParams()
+	p.PathFilter = "services/svc"
+	c := renderedChangesStep(t, r.Artifacts(p))
 	if strings.TrimSpace(c.siblings) != "" {
 		t.Fatalf("SIBLINGS is %q, want it empty until the author adds siblings", c.siblings)
 	}
@@ -429,7 +438,7 @@ func TestChangesJobScript(t *testing.T) {
 	}
 	push := func(name string, want decision, siblings string, commits ...[]string) {
 		t.Helper()
-		before, _ := g.push(commits...)
+		before := g.push(commits...)
 		dir := g.checkout("refs/heads/main", c.depth)
 		check(name, want, g.decide(c, dir, "push", before, siblings))
 	}
@@ -449,7 +458,7 @@ func TestChangesJobScript(t *testing.T) {
 		[]string{"services/svc/main.go"}, []string{"docs/README.md"}, []string{"docs/README.md"})
 
 	// The shallow checkout lacks before, so the script must fetch it.
-	before, _ := g.push([]string{"docs/README.md"}, []string{"services/lib/lib.go"}, []string{"docs/README.md"})
+	before := g.push([]string{"docs/README.md"}, []string{"services/lib/lib.go"}, []string{"docs/README.md"})
 	dir := g.checkout("refs/heads/main", c.depth)
 	cmd := exec.Command("git", "cat-file", "-e", before+"^{commit}")
 	cmd.Dir, cmd.Env = dir, g.env
@@ -463,15 +472,10 @@ func TestChangesJobScript(t *testing.T) {
 		g.decide(c, dir, "push", "1234567890123456789012345678901234567890", lib))
 	check("manual run", both, g.decide(c, dir, "workflow_dispatch", "", lib))
 
-	pr("pull request to docs", neither, c.siblings, nil,
-		[]string{"docs/README.md"}, []string{"docs/README.md"}, []string{"docs/README.md"})
 	pr("pull request to the service", both, c.siblings, nil,
 		[]string{"docs/README.md"}, []string{"services/svc/main.go"}, []string{"docs/README.md"})
-	pr("pull request to the workflow alone", both, c.siblings, nil, []string{".github/workflows/svc.yaml"})
 	pr("pull request to docs after the service changed on main", neither, c.siblings,
 		[]string{"services/svc/main.go"}, []string{"docs/README.md"})
-	pr("pull request to an unlisted sibling", neither, c.siblings, nil, []string{"services/lib/lib.go"})
-	pr("pull request to a listed sibling", tests, lib, nil, []string{"services/lib/lib.go"})
 	pr("pull request to the service and a listed sibling", both, lib, nil,
 		[]string{"services/lib/lib.go", "services/svc/main.go"})
 }

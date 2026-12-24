@@ -18,9 +18,9 @@ jobs:{{ .ChangesJob }}
     needs: changes
     if: {{ .TestCondition }}{{ end }}
     runs-on: ubuntu-latest
-    # Builds for one ref run one at a time, so they do not race to push
-    # :latest. With queue: max, a new build waits behind the others and does
-    # not replace a waiting build.
+    # Builds for one ref run one at a time. With queue: max, a new build
+    # waits and does not replace a waiting build, so every merge's build
+    # runs. GitHub does not promise to run them in merge order.
     concurrency:
       group: ${{ "{{" }} github.workflow {{ "}}" }}-publish-${{ "{{" }} github.ref {{ "}}" }}
       queue: max

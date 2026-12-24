@@ -53,15 +53,17 @@ type Params struct {
 // service. The job runs when the service or a sibling changed. GitHub
 // reports success for a job that its condition skips, so a required check
 // passes when neither changed. If the changes job fails, the job runs.
+// YAML reads a leading ! as a tag, so the condition keeps its ${{ }}.
 func (p Params) TestCondition() string {
 	return "${{ !cancelled() && needs.changes.outputs.test != 'false' }}"
 }
 
 // PublishCondition limits image pushes, tags and releases in a monorepo to
-// changes in the service's own files, so a sibling change cannot deploy or
-// release the service. Use it inside other conditions.
+// changes in the service's own files. If the changes job fails, nothing
+// publishes, so a sibling change cannot deploy or release the service. Use
+// it inside other conditions.
 func (p Params) PublishCondition() string {
-	return "needs.changes.outputs.publish != 'false'"
+	return "needs.changes.outputs.publish == 'true'"
 }
 
 // HeyAPIVersion keeps @hey-api/openapi-ts in the generated package.json at the
