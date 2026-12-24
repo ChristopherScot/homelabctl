@@ -21,8 +21,7 @@ shuts down on `SIGTERM` or `SIGINT`.
 | Command | What runs |
 | --- | --- |
 | `npm start` | `node server.ts` with type stripping |
-| `npm run dev:fast` | The same source with Node's file watcher |
-| `npm run dev` | A Vite build watcher and a Node watcher for `dist/server.js` |
+| `npm run dev` | The same source with Node's file watcher |
 | `npm run typecheck` | TypeScript checks without emitting files |
 | `npm test` | The Node test runner against the TypeScript source |
 | `make test` | Dependency setup, type checks and tests |
@@ -111,8 +110,8 @@ in the package that imports them. For generated clients, edit
 because `homelabctl regen` replaces the client's `package.json`.
 
 After `homelabctl regen` in the Go service, run `make client` in
-`services/web` to rebuild `services/hello/clients/ts/dist/`. Both
-`npm run dev` and `npm run dev:fast` pick up the rebuilt client.
+`services/web` to rebuild `services/hello/clients/ts/dist/`.
+`npm run dev` picks up the rebuilt client.
 
 If a watcher still serves old code, remove `resolve.preserveSymlinks: true`
 from older Vite configs and `--preserve-symlinks` from Node scripts.

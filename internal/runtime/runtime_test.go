@@ -1508,18 +1508,10 @@ func TestNodeServiceIsTypeScriptWithNoBuildStep(t *testing.T) {
 	if !strings.Contains(files["package.json"], `"start": "node server.ts"`) {
 		t.Error("start does not run the TypeScript source")
 	}
-	for _, want := range []string{`"dev":`, `"dev:fast": "node --watch server.ts"`} {
-		if !strings.Contains(files["package.json"], want) {
-			t.Errorf("package.json missing %s", want)
-		}
-	}
-	if !strings.Contains(files["package.json"], "vite build --watch") {
-		t.Error("the default dev loop does not go through Vite, so it does not match what ships")
-	}
-	// Keep both watchers under concurrently so Ctrl-C can stop them
-	// together.
-	if !strings.Contains(files["package.json"], "concurrently") {
-		t.Error("dev backgrounds a process without a supervisor to kill it")
+	// A fresh checkout has no dist/ for a watcher to start from.
+	// TestNodeServiceDevServesAFreshScaffold runs the script.
+	if !strings.Contains(files["package.json"], `"dev": "node --watch server.ts"`) {
+		t.Error("dev does not watch the TypeScript source")
 	}
 
 	if !strings.Contains(a.Dockerfile, `CMD ["server.js"]`) {
