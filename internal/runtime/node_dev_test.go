@@ -31,24 +31,11 @@ func TestNodeServiceDevServesAFreshScaffold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := testParams()
-	p.Spec = false
-
 	dir := t.TempDir()
-	for _, f := range r.Artifacts(p).Files {
-		path := filepath.Join(dir, f.Path)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(f.Body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	for _, f := range r.Artifacts(testParams()).Files {
+		writeFile(t, filepath.Join(dir, f.Path), f.Body)
 	}
-	install := exec.CommandContext(t.Context(), "npm", "install", "--no-audit", "--no-fund")
-	install.Dir = dir
-	if out, err := install.CombinedOutput(); err != nil {
-		t.Fatalf("npm install: %v\n%s", err, out)
-	}
+	runIn(t, dir, "npm", "install", "--no-audit", "--no-fund")
 
 	port := strconv.Itoa(freePort(t))
 	base := "http://127.0.0.1:" + port
