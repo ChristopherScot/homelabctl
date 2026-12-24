@@ -16,7 +16,7 @@
 
       - name: Smoke-test the bundle
         run: |
-          PORT=8099 npm run start:dist &
+          PORT=8099 node dist/server.js &
           pid=$!
           for i in $(seq 1 20); do
             if curl -fsS --max-time 2 http://127.0.0.1:8099/healthz >/dev/null 2>&1; then
