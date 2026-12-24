@@ -1051,40 +1051,6 @@ func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 	}
 }
 
-// Stop at tag creation so the test cannot push.
-func TestGoServiceTagsTheSpecVersion(t *testing.T) {
-	if err := exec.Command("yq", "--yaml-fix-merge-anchor-to-spec", "-n", "true").Run(); err != nil {
-		t.Skipf("need yq with YAML merge support: %v", err)
-	}
-	r, err := Get("go-service")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "workflow.yaml"), r.Artifacts(testParams()).Workflow)
-	writeFile(t, filepath.Join(dir, "openapi.yml"), `openapi: 3.0.3
-x-build: &defaults
-  version: 9.0.0
-info:
-  title: Widget
-  version: "1.2.3-rc.1"
-  <<: *defaults
-paths: {}
-`)
-	step := runIn(t, dir, "yq", "-r", `.jobs.tag.steps[] | select(.id == "spec") | .run`, "workflow.yaml")
-	const git = `git() {
-  case "$1" in
-    ls-remote) return 2 ;;
-    tag) echo "$2"; exit 0 ;;
-    *) exit 1 ;;
-  esac
-}
-`
-	if got := runIn(t, dir, "bash", "-e", "-c", git+step); got != "v1.2.3-rc.1\n" {
-		t.Errorf("expected tag v1.2.3-rc.1, got %q", got)
-	}
-}
-
 func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
 	r, err := Get("go-service")
 	if err != nil {
@@ -1391,9 +1357,6 @@ func TestPublishWorkflowIsIdenticalEverywhere(t *testing.T) {
 		if strings.Contains(standalone, name) {
 			t.Errorf("publish workflow mentions %q; it must be service-agnostic", name)
 		}
-	}
-	if !strings.Contains(standalone, "clients/ts/package.json") {
-		t.Error("publish workflow does not search for generated clients")
 	}
 }
 

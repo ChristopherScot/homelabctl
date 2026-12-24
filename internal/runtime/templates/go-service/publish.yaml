@@ -3,16 +3,25 @@
 name: publish
 
 on:
-  # GITHUB_TOKEN tag pushes skip this workflow. Run it manually on the tag.
-  push:
-    tags: ['v*']
+  # Service workflows start this on a client's release tag. To retry by hand,
+  # run it on that tag.
   workflow_dispatch:
+    inputs:
+      package:
+        description: Expected npm package name (optional)
+        type: string
+
+# Two builds can ask for the same tag. The second waits, then finds the
+# version on npm.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
   npm:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Lets npm verify this workflow without a stored token.
       id-token: write
     steps:
       - uses: actions/checkout@v4
@@ -22,31 +31,47 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
-      - name: Publish every client whose version is not on npm yet
+      - name: Publish the tagged TypeScript client
+        env:
+          EXPECTED_PACKAGE: ${{ inputs.package }}
         run: |
           set -euo pipefail
 
-          found=0
-          published=0
-          while IFS= read -r pkg; do
-            found=$((found + 1))
-            dir=$(dirname "$pkg")
-            name=$(node -p "require('./$pkg').name")
-            version=$(node -p "require('./$pkg').version")
-
-            if npm view "$name@$version" version >/dev/null 2>&1; then
-              echo "$name@$version already on npm"
-              continue
-            fi
-
-            echo "publishing $name@$version"
-            # prepack needs the TypeScript compiler from devDependencies.
-            ( cd "$dir" && npm install --no-audit --no-fund && npm publish --provenance )
-            published=$((published + 1))
-          done < <(find . -path '*/clients/ts/package.json' -not -path './node_modules/*' | sort)
-
-          if [ "$found" -eq 0 ]; then
-            echo "::error::no generated clients found - expected clients/ts/package.json"
+          # v1.2.3 selects clients/ts. services/catalog/v1.2.3 selects
+          # services/catalog/clients/ts and leaves sibling services alone.
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/(.+/)?v([^/]+)$ ]]; then
+            echo "::error::Run publish.yaml on a client version tag, not $GITHUB_REF"
             exit 1
           fi
-          echo "$published of $found client(s) published"
+          dir="${BASH_REMATCH[1]}clients/ts"
+          tagged="${BASH_REMATCH[2]}"
+          if [ ! -f "$dir/package.json" ]; then
+            echo "::error::$GITHUB_REF has no client at $dir"
+            exit 1
+          fi
+
+          cd "$dir"
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if [[ -n "$EXPECTED_PACKAGE" && "$name" != "$EXPECTED_PACKAGE" ]]; then
+            echo "::error::Expected $EXPECTED_PACKAGE, found $name"
+            exit 1
+          fi
+          if [ "$version" != "$tagged" ]; then
+            echo "::error::$name@$version does not match $GITHUB_REF"
+            exit 1
+          fi
+
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm"
+            exit 0
+          fi
+
+          # prepack needs the TypeScript compiler from devDependencies.
+          npm ci --no-audit --no-fund
+          # npm refuses a prerelease without an explicit dist-tag.
+          if [[ "$version" == *-* ]]; then
+            npm publish --provenance --tag next
+          else
+            npm publish --provenance
+          fi

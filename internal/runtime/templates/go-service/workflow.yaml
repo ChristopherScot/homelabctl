@@ -81,20 +81,22 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # This tag releases a root Go module. Nested modules need path-prefixed
-  # tags.
+  # Go reads module versions from Git tags. A module in a subdirectory needs
+  # its directory as the tag prefix, e.g. services/catalog/v1.2.3.
   tag:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
+      # Lets this job start publish.yaml.
+      actions: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
 
-      - name: Tag when the spec version changed
+      - name: Tag the spec version unless it is already tagged
+        id: spec
         run: |
           spec={{ if .PathFilter }}{{ .PathFilter }}/{{ end }}openapi.yml
           # Honor explicit versions even if a YAML merge supplies a default.
@@ -105,17 +107,52 @@ jobs:
             exit 1
           fi
 
-          # Shallow clones can miss tags. Check the remote on each run so a
-          # failed build can retry.
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
-            echo "v$version already tagged; nothing to do"
+          # The checkout has no tags, so ask the remote. Checking on each push
+          # lets a later build release a version whose first build failed.
+          tag="{{ if .PathFilter }}{{ .PathFilter }}/{{ end }}v$version"
+          existing=$(git ls-remote --refs origin "refs/tags/$tag")
+          if [ -n "$existing" ]; then
+            echo "$tag already exists"
+          else
+            git tag "$tag"
+            git push origin "refs/tags/$tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # A tag pushed with GITHUB_TOKEN starts no workflow, so start
+      # publish.yaml here. Publishing from this file would fail: npm trusts
+      # publish.yaml by name. Asking npm rather than checking for a new tag
+      # lets a re-run or a later push retry a failed publish.
+      - name: Publish the TypeScript client unless npm has it
+        env:
+          GH_TOKEN: ${{ "{{" }} github.token {{ "}}" }}
+          TAG: ${{ "{{" }} steps.spec.outputs.tag {{ "}}" }}
+          VERSION: ${{ "{{" }} steps.spec.outputs.version {{ "}}" }}
+          PACKAGE: "{{ .NPMPackage }}"
+        run: |
+          if npm view "$PACKAGE@$VERSION" version >/dev/null 2>&1; then
+            echo "$PACKAGE@$VERSION is already on npm"
             exit 0
           fi
 
-          git tag "v$version"
-          git push origin "v$version"
-          echo "tagged v$version"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
-        id: spec
+          # A publish.yaml that scans every client lacks the package input, so
+          # GitHub rejects this request instead of releasing sibling services.
+          run=$(gh api -X POST -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yaml/dispatches" \
+            -f ref="$TAG" -f "inputs[package]=$PACKAGE" --jq .workflow_run_id)
+          if [ -z "$run" ]; then
+            echo "::error::GitHub returned no run ID for publish.yaml"
+            exit 1
+          fi
+          echo "Waiting for $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
 
-      # Run publish.yaml manually. GITHUB_TOKEN pushes cannot trigger it.
+          # Wait so a failed publish fails this job too.
+          until [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .status)" = completed ]; do
+            sleep 10
+          done
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion)
+          if [ "$conclusion" != success ]; then
+            echo "::error::publish.yaml ended with $conclusion for $PACKAGE@$VERSION"
+            exit 1
+          fi
