@@ -81,6 +81,16 @@ jobs:
           done
           sha256sum homelabctl_*.tar.gz > checksums.txt
 
+      # If the tag does not exist, the release action creates it on the
+      # newest commit of the default branch. That commit can be a later merge
+      # than this build. git push does not move an existing tag, so a tag on a
+      # different commit stops the job before the upload.
+      - name: Tag the commit this job built
+        if: steps.gate.outputs.go == 'true'
+        env:
+          TAG: ${{ steps.gate.outputs.version }}
+        run: git push origin "HEAD:refs/tags/$TAG"
+
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.go == 'true'
         with:

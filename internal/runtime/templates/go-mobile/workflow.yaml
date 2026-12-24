@@ -43,6 +43,8 @@ jobs:
 
           version=$(head -n1 {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}VERSION)
 
+          # Prefix monorepo tags so tools at the same version can each publish
+          # checksums.txt.
           tag="{{ if .PathFilter }}{{ .Name }}/{{ end }}$version"
 
           # Only "Not Found" means publish. Treating other errors as a missing
@@ -61,7 +63,7 @@ jobs:
 
           echo "go=$go" >> $GITHUB_OUTPUT
 
-          echo "version=$version" >> $GITHUB_OUTPUT
+          echo "tag=$tag" >> $GITHUB_OUTPUT
 
 
       - uses: actions/setup-go@v5
@@ -95,12 +97,20 @@ jobs:
         working-directory: {{ .PathFilter }}{{ end }}
         run: sha256sum {{ .Name }}.apk > checksums.txt
 
+      # If the tag does not exist, the release action creates it on the
+      # newest commit of the default branch. That commit can be a later merge
+      # than this build. git push does not move an existing tag, so a tag on a
+      # different commit stops the job before the upload.
+      - name: Tag the commit this job built
+        if: steps.gate.outputs.go == 'true'
+        env:
+          TAG: ${{ "{{" }} steps.gate.outputs.tag {{ "}}" }}
+        run: git push origin "HEAD:refs/tags/$TAG"
+
       - uses: softprops/action-gh-release@v2
         if: steps.gate.outputs.go == 'true'
         with:
-          # Prefix monorepo tags so tools at the same version can each publish
-          # checksums.txt.
-          tag_name: {{ if .PathFilter }}{{ .Name }}/{{ end }}${{ "{{" }} steps.gate.outputs.version {{ "}}" }}
+          tag_name: ${{ "{{" }} steps.gate.outputs.tag {{ "}}" }}
           files: |
             {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}{{ .Name }}.apk
             {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}checksums.txt
