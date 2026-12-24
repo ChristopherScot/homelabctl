@@ -103,7 +103,7 @@ const Schema = `{
       "type": "object",
       "required": ["vaultPath", "keys"],
       "additionalProperties": false,
-      "description": "Use a SecretStore and ExternalSecret to sync Vault credentials into the pod's environment.",
+      "description": "A SecretStore and an ExternalSecret sync Vault credentials to a Kubernetes Secret. Containers read the values as environment variables at startup.",
       "properties": {
         "vaultPath": { "type": "string", "description": "Default path under the kv mount, such as myservice/config." },
         "keys": {
@@ -196,7 +196,7 @@ const Schema = `{
     "manifests": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "List manifest filenames beside config.yaml. Render copies them into manifests/ under the output directory and adds them to kustomization.yaml. To keep Argo CD from pruning a resource when you remove its file, annotate it with argocd.argoproj.io/sync-options: Prune=false.",
+      "description": "List manifest filenames beside config.yaml. Render copies them into manifests/ under the output directory and adds them to kustomization.yaml. To prevent pruning, sync the resource in Argo CD with the annotation argocd.argoproj.io/sync-options: Prune=false before removing the filename from this list.",
       "examples": [["db.yaml"]]
     }
   }
