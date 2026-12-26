@@ -79,8 +79,8 @@ changes, CI runs the tests and does not release.
 
 On `main`, CI checks for a GitHub release tagged `v0.2.0`
 (`mytool/v0.2.0` in a monorepo). It publishes only if the release is
-missing. To retry a failed release, run the workflow manually on
-`main` without changing `VERSION`.
+missing. To retry a failed release, rerun the workflow run that
+failed.
 
 Each release includes `checksums.txt` and archives for macOS and Linux
 on amd64 and arm64. The downloader in `update.go` expects `mytool` at

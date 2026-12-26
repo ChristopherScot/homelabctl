@@ -103,6 +103,8 @@ type workflowStep struct {
 	Run  string            `yaml:"run"`
 }
 
+// releaseJobSteps returns the steps of the job that publishes the release,
+// whatever that job is called, or nil if no job publishes one.
 func releaseJobSteps(t *testing.T, workflow string) []workflowStep {
 	t.Helper()
 	var wf struct {
@@ -113,7 +115,12 @@ func releaseJobSteps(t *testing.T, workflow string) []workflowStep {
 	if err := yaml.Unmarshal([]byte(workflow), &wf); err != nil {
 		t.Fatalf("the workflow is not YAML: %v", err)
 	}
-	return wf.Jobs["release"].Steps
+	for _, job := range wf.Jobs {
+		if publishStep(job.Steps) >= 0 {
+			return job.Steps
+		}
+	}
+	return nil
 }
 
 func publishStep(steps []workflowStep) int {
