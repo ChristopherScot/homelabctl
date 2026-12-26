@@ -102,9 +102,10 @@ jobs:{{ .ChangesJob }}
       # publishes its draft, on the newest commit of the default branch. That
       # commit can be a later merge than this build. git push does not move an
       # existing tag, so a tag on a different commit stops the job before the
-      # upload. If the release fails after this step, rerun this workflow run.
-      # Until then, a later run that tries to release the same VERSION stops
-      # here.
+      # upload. If the release fails after this step, a later run that tries
+      # to release the same VERSION stops here. To recover, rerun the run that
+      # pushed the tag. If that run can no longer be rerun, or a later VERSION
+      # has already released, delete the tag instead and skip this version.
       - name: Tag the commit this job built
         if: steps.gate.outputs.go == 'true'
         env:

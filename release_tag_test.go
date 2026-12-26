@@ -17,9 +17,10 @@ const pushBuiltTag = `git push origin "HEAD:refs/tags/$TAG"`
 
 var gateOutput = regexp.MustCompile(`^\$\{\{\s*steps\.gate\.outputs\.([\w-]+)\s*\}\}$`)
 
-// The release action creates a missing tag on the newest commit of the
-// default branch, and main can move while the job builds. Each release job
-// must push the tag on the commit it built before the release step runs.
+// If the tag does not exist, GitHub creates it when the release action
+// publishes its draft, on the newest commit of the default branch. main can
+// move while the job builds, so each release job must push the tag on the
+// commit it built before the release step runs.
 func TestReleaseTagsTheCommitItBuilt(t *testing.T) {
 	workflows := map[string]string{}
 	for _, id := range runtime.Names() {
@@ -62,9 +63,9 @@ func TestReleaseTagsTheCommitItBuilt(t *testing.T) {
 			case releaseAt < 0:
 				t.Fatal("the release job has no softprops/action-gh-release step")
 			case tagAt < 0:
-				t.Fatalf("no step in the release job runs exactly %s. The release action then "+
-					"creates the tag on the newest commit of main, which can be a later merge "+
-					"than the commit this job built", pushBuiltTag)
+				t.Fatalf("no step in the release job runs exactly %s. GitHub then creates the tag "+
+					"when the release is published, on the newest commit of main, which can be "+
+					"a later merge than the commit this job built", pushBuiltTag)
 			case !(gateAt < tagAt && tagAt < releaseAt):
 				t.Fatalf("the gate, the tag step and the release step are steps %d, %d and %d; "+
 					"they must run in that order", gateAt, tagAt, releaseAt)

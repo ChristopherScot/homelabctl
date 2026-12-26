@@ -79,8 +79,9 @@ changes, CI runs the tests and does not release.
 
 On `main`, CI checks for a GitHub release tagged `v0.2.0`
 (`mytool/v0.2.0` in a monorepo). It publishes only if the release is
-missing. To retry a failed release, rerun the workflow run that
-failed.
+missing. To retry a failed release, rerun the workflow run that pushed
+its tag. If that run can no longer be rerun, or a later `VERSION` has
+already released, delete the tag instead and skip that version.
 
 Each release includes `checksums.txt` and archives for macOS and Linux
 on amd64 and arm64. The downloader in `update.go` expects `mytool` at
