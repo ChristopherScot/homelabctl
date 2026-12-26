@@ -103,7 +103,10 @@ Set the first line of `VERSION` to a three-part version such as
 `v0.2.0`. After tests and the desktop build pass on `main`, the release
 job checks for `v0.2.0`, or `myapp/v0.2.0` in a monorepo. If the release
 is missing, CI builds the APK and publishes it with `checksums.txt`.
-A manual run on `main` can retry a failed release.
+If a release fails after its tag is pushed, rerun the workflow run that
+pushed the tag. If that run can no longer be rerun, or a later `VERSION`
+has already released, delete the tag instead, and bump `VERSION` if it
+still names that version.
 
 The Makefile passes `major.minor.patch.versionCode` to `gogio`. CI
 uses the workflow run number for the last part. Local builds default
