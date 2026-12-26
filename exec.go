@@ -33,20 +33,6 @@ func runQuiet(what, stdin string, argv ...string) error {
 	return nil
 }
 
-func runIn(what, dir string, argv ...string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return fmt.Errorf("%s: %w\n%s", what, err, msg)
-		}
-		return fmt.Errorf("%s: %w", what, err)
-	}
-	return nil
-}
-
 func withStderr(what string, err error) error {
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
