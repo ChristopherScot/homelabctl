@@ -108,14 +108,6 @@ func (e embedded) read(name string) string {
 	return string(b)
 }
 
-func (e embedded) readIfPresent(name string) string {
-	b, err := templates.ReadFile(e.templatePath(name))
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
 func (e embedded) render(name string, p Params) string {
 	t, err := template.New(name).Parse(e.read(name))
 	if err != nil {
@@ -140,11 +132,7 @@ func (e embedded) Artifacts(p Params) Artifacts {
 	// The workflow bypasses renderFiles, so it needs its own variant
 	// selection.
 	a.Workflow = e.render(e.swap("workflow.yaml", p), p)
-	if p.Spec {
-		if body := e.readIfPresent("publish.yaml"); body != "" {
-			a.PublishWorkflow = body
-		}
-	}
+	a.PublishesClient = p.Spec && e.GeneratesClients()
 	return a
 }
 

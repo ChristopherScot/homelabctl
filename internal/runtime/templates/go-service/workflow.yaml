@@ -88,20 +88,26 @@ jobs:{{ .ChangesJob }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # This tag releases a root Go module. Nested modules need path-prefixed
-  # tags.
-  tag:
+  # Each step skips when it is done, so a re-run or a later merge finishes a
+  # partial release. Prefer the re-run. A later merge tags its own commit, not
+  # the one that npm has.
+  release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'{{ if .PathFilter }} && {{ .PublishCondition }}{{ end }}
     needs: {{ if .PathFilter }}[changes, build]{{ else }}build{{ end }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # npm trusted publishing checks this token and this workflow's filename.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
 
-      - name: Tag when the spec version changed
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Release the clients unless this version is out
         run: |
           spec={{ if .PathFilter }}{{ .PathFilter }}/{{ end }}openapi.yml
           # Honor explicit versions even if a YAML merge supplies a default.
@@ -112,17 +118,16 @@ jobs:{{ .ChangesJob }}
             exit 1
           fi
 
-          # Shallow clones can miss tags. Check the remote on each run so a
-          # failed build can retry.
-          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
-            echo "v$version already tagged; nothing to do"
-            exit 0
+          # Publish first. A pushed Go tag is permanent, so a failed publish
+          # must not leave one.
+          if ! npm view "{{ .NPMPackage }}@$version" version >/dev/null 2>&1; then
+            # prepack needs the TypeScript compiler from devDependencies.
+            (cd {{ if .PathFilter }}{{ .PathFilter }}/{{ end }}clients/ts && npm ci && npm publish --provenance)
           fi
 
-          git tag "v$version"
-          git push origin "v$version"
-          echo "tagged v$version"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
-        id: spec
-
-      # Run publish.yaml manually. GITHUB_TOKEN pushes cannot trigger it.
+          # Go needs the module's directory as the tag prefix in a monorepo.
+          tag="{{ if .PathFilter }}{{ .PathFilter }}/{{ end }}v$version"
+          if [ -z "$(git ls-remote origin "refs/tags/$tag")" ]; then
+            git tag "$tag"
+            git push origin "$tag"
+          fi

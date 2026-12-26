@@ -183,53 +183,59 @@ before publishing it.
 
 ## Releasing clients
 
+After a successful build on a push to `main`, the
+[`release` job](../../internal/runtime/templates/go-service/workflow.yaml)
+reads `info.version` with `yq`. It publishes the npm client, then pushes the
+Go tag. It skips whatever is already out, so a re-run or the next merge of
+the service finishes a partial release. Prefer re-running the failed run. A
+later merge tags its own commit, which can differ from the one npm has.
+
 ### Go module tags
 
-After a successful build on a push to `main`, CI reads `info.version`
-with `yq` and creates the repository tag `v<version>` if missing.
-Copy the [tag step](../../internal/runtime/templates/go-service/workflow.yaml)
-into older workflows that use `grep` and `awk`. It handles quoted versions.
-
-In a monorepo, Go requires a [directory prefix](https://go.dev/ref/mod#vcs-version)
-for nested modules. A sibling may already have used `v0.2.0` on another
-commit. Tag the release commit for `services/myservice/go.mod` as
-`services/myservice/v0.2.0`. Consumers can then run
+A service in its own repository gets the tag `v0.2.0`. In a monorepo,
+Go requires a [directory prefix](https://go.dev/ref/mod#vcs-version), so
+the tag is `services/myservice/v0.2.0` and each service releases on its
+own. Consumers can then run
 `go get github.com/Example/tools/services/myservice/api@v0.2.0`.
 
 ### npm packages
 
 The package is public. Sign in to npm with an account that can publish
-under the generated scope. For the first release, run this from the service
-directory. `npm ci` installs the compiler that the `prepack` script needs.
+under the generated scope. Publish the first version by hand, because CI
+can't publish a package that doesn't exist yet. Before the first push to
+`main`, run this from the service directory.
+`npm ci` installs the compiler that the `prepack` script needs.
 
 ```sh
 (cd clients/ts && npm ci && npm publish)
 ```
 
 Keep `clients/ts/node_modules/` out of your commit.
-Configure [trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
-for that package. Use npm 11.15 or later for `--allow-publish`. Keep the
-scope lowercase and match the spelling of the GitHub owner and repository.
-For a monorepo, replace `Example/myservice` with the parent repository.
+
+CI publishes later versions through an npm
+[trusted publisher](https://docs.npmjs.com/trusted-publishers). Create it no
+more than 2 days before you merge the first version bump. npm drops a new
+trusted publisher that publishes nothing within 2 days.
+
+Use npm 11.15 or later. Without `--allow-publish`, npm refuses the release.
+Keep the scope lowercase and match the spelling of the GitHub owner and
+repository. The trusted publisher names the service's own workflow file. For a
+monorepo, use `--file myservice.yaml` and name the parent repository in
+`--repo`.
 
 ```sh
 npm trust github @example/myservice-client \
-  --file publish.yaml --repo Example/myservice --allow-publish
+  --file build.yaml --repo Example/myservice --allow-publish
 ```
 
-For later versions, wait for the build to pass and run
-[`publish.yaml`](../../internal/runtime/templates/go-service/publish.yaml)
-manually on the release tag. In a monorepo, use the service's module tag.
+### Updating an existing repository
 
-```sh
-gh workflow run publish.yaml --ref services/myservice/v0.2.0
-```
+`regen` leaves workflows alone. Copy the `release` job over the old `tag`
+job, and delete `publish.yaml` once no service uses it.
 
-The workflow also listens for `v*` tag pushes. The build pushes tags with
-`GITHUB_TOKEN`, and [GitHub skips push workflows triggered by that token](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow).
-
-Each run attempts to publish every generated client version missing
-from npm. Check the log for your package and version.
+You can't edit a trusted publisher. Create one for the service's workflow file
+no more than 2 days before you merge a version bump, and delete the one for
+`publish.yaml`. If npm refuses a second one, delete the old one first.
 
 ## Deploying
 

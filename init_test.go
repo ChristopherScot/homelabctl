@@ -436,20 +436,14 @@ func TestPublishRepoNamesTheRepositoryNotTheService(t *testing.T) {
 	}
 }
 
-func TestPublishWorkflowPathIsTheRepoRoot(t *testing.T) {
-	if got := publishWorkflowPath(initOpts{name: "widget", parentRepo: "shop"}); got != "../../.github/workflows/publish.yaml" {
-		t.Errorf("monorepo: %q", got)
-	}
-	if got := publishWorkflowPath(initOpts{name: "gadget"}); got != ".github/workflows/publish.yaml" {
-		t.Errorf("standalone: %q", got)
-	}
-}
-
 func TestTrustCommandKeepsRepoCasingAndLowercasesOnlyTheScope(t *testing.T) {
 	var out bytes.Buffer
 	printTrustCommand(&out, initOpts{name: "widget", owner: "ChristopherScot", parentRepo: "shop"}, "widget")
 
 	got := out.String()
+	if !strings.Contains(got, "--file widget.yaml ") {
+		t.Errorf("npm must trust the workflow that publishes the client:\n%s", got)
+	}
 	if !strings.Contains(got, "--repo ChristopherScot/shop") {
 		t.Errorf("repo lost GitHub's casing, which npm compares literally:\n%s", got)
 	}

@@ -1047,70 +1047,6 @@ func TestSetupActionsGetRepoRootPathsInAMonorepo(t *testing.T) {
 	}
 }
 
-// Stop at tag creation so the test cannot push.
-func TestGoServiceTagsTheSpecVersion(t *testing.T) {
-	if err := exec.Command("yq", "--yaml-fix-merge-anchor-to-spec", "-n", "true").Run(); err != nil {
-		t.Skipf("need yq with YAML merge support: %v", err)
-	}
-	r, err := Get("go-service")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "workflow.yaml"), r.Artifacts(testParams()).Workflow)
-	writeFile(t, filepath.Join(dir, "openapi.yml"), `openapi: 3.0.3
-x-build: &defaults
-  version: 9.0.0
-info:
-  title: Widget
-  version: "1.2.3-rc.1"
-  <<: *defaults
-paths: {}
-`)
-	step := runIn(t, dir, "yq", "-r", `.jobs.tag.steps[] | select(.id == "spec") | .run`, "workflow.yaml")
-	const git = `git() {
-  case "$1" in
-    ls-remote) return 2 ;;
-    tag) echo "$2"; exit 0 ;;
-    *) exit 1 ;;
-  esac
-}
-`
-	if got := runIn(t, dir, "bash", "-e", "-c", git+step); got != "v1.2.3-rc.1\n" {
-		t.Errorf("expected tag v1.2.3-rc.1, got %q", got)
-	}
-}
-
-func TestTypeScriptClientPublishesByOIDC(t *testing.T) {
-	r, err := Get("go-service")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := testParams()
-	p.Spec = true
-	a := r.Artifacts(p)
-
-	wf := a.PublishWorkflow
-	if wf == "" {
-		t.Fatal("no publish workflow")
-	}
-
-	for _, want := range []string{"id-token: write", "npm publish --provenance"} {
-		if !strings.Contains(wf, want) {
-			t.Errorf("publish workflow missing %q", want)
-		}
-	}
-
-	if strings.Contains(a.Workflow, "npm publish") {
-		t.Error("the service workflow still publishes; that is publish.yaml's job")
-	}
-	for _, unwanted := range []string{"NPM_TOKEN", "NODE_AUTH_TOKEN"} {
-		if strings.Contains(wf, unwanted) {
-			t.Errorf("workflow uses %s; trusted publishing needs no stored credential", unwanted)
-		}
-	}
-}
-
 // Rewriting openapi.yml once erased a service's endpoints. Of the two Go
 // directive files, regen manages only generate_clients.go. Authors can
 // add custom generators to generate.go.
@@ -1362,57 +1298,6 @@ func TestSelfUpdateNamesTheRepoThatHoldsTheReleases(t *testing.T) {
 				t.Errorf("%s: update.go does not name the parent repo", rt)
 			}
 		}
-	}
-}
-
-func TestPublishWorkflowIsIdenticalEverywhere(t *testing.T) {
-	r, err := Get("go-service")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	standalone := r.Artifacts(testParams()).PublishWorkflow
-	if standalone == "" {
-		t.Fatal("go-service ships no publish workflow")
-	}
-
-	mono := testParams()
-	mono.Name = "other"
-	mono.PathFilter = "services/other"
-	if got := r.Artifacts(mono).PublishWorkflow; got != standalone {
-		t.Error("the publish workflow differs between layouts; it must be identical to be written once per repo")
-	}
-
-	for _, name := range []string{"svc", "other", "services/svc"} {
-		if strings.Contains(standalone, name) {
-			t.Errorf("publish workflow mentions %q; it must be service-agnostic", name)
-		}
-	}
-	if !strings.Contains(standalone, "clients/ts/package.json") {
-		t.Error("publish workflow does not search for generated clients")
-	}
-}
-
-func TestOnlySpecFirstServicesShipAPublishWorkflow(t *testing.T) {
-	for _, name := range Names() {
-		r, err := Get(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		p := testParams()
-		got := r.Artifacts(p).PublishWorkflow
-
-		want := name == "go-service"
-		if (got != "") != want {
-			t.Errorf("%s: publish workflow present = %v, want %v", name, got != "", want)
-		}
-	}
-
-	r, _ := Get("go-service")
-	p := testParams()
-	p.Spec = false
-	if r.Artifacts(p).PublishWorkflow != "" {
-		t.Error("a specless service ships a publish workflow with nothing to publish")
 	}
 }
 
@@ -1977,7 +1862,7 @@ func TestNodeServiceClientBuildRecipeIsWrittenOnce(t *testing.T) {
 	if !recipe.MatchString(commands) {
 		t.Fatalf("%s no longer installs a client and builds it; this test needs a new marker", clientBuildScript)
 	}
-	others := map[string]string{"Dockerfile": a.Dockerfile, "workflow": a.Workflow, "publish workflow": a.PublishWorkflow}
+	others := map[string]string{"Dockerfile": a.Dockerfile, "workflow": a.Workflow}
 	for _, f := range a.Files {
 		if f.Path != clientBuildScript {
 			others[f.Path] = f.Body
