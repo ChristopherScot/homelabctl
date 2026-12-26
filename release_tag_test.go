@@ -18,9 +18,9 @@ const pushBuiltTag = `git push origin "HEAD:refs/tags/$TAG"`
 var gateOutput = regexp.MustCompile(`^\$\{\{\s*steps\.gate\.outputs\.([\w-]+)\s*\}\}$`)
 
 // If the tag does not exist, GitHub creates it when the release action
-// publishes its draft, on the newest commit of the default branch. main can
-// move while the job builds, so each release job must push the tag on the
-// commit it built before the release step runs.
+// publishes its draft, on the newest commit of the default branch. That
+// branch can move while the job builds, so each release job must push the
+// tag on the commit it built before the release step runs.
 func TestReleaseTagsTheCommitItBuilt(t *testing.T) {
 	workflows := map[string]string{}
 	for _, id := range runtime.Names() {

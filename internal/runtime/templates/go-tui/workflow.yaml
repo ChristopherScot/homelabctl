@@ -87,7 +87,8 @@ jobs:{{ .ChangesJob }}
       # upload. If the release fails after this step, a later run that tries
       # to release the same VERSION stops here. To recover, rerun the run that
       # pushed the tag. If that run can no longer be rerun, or a later VERSION
-      # has already released, delete the tag instead and skip this version.
+      # has already released, delete the tag instead, and bump VERSION if it
+      # still names this version.
       - name: Tag the commit this job built
         if: steps.gate.outputs.go == 'true'
         env:
