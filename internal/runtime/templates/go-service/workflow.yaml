@@ -89,7 +89,8 @@ jobs:{{ .ChangesJob }}
           cache-to: type=gha,mode=max
 
   # Each step skips when it is done, so a re-run or a later merge finishes a
-  # partial release.
+  # partial release. Prefer the re-run. A later merge tags its own commit, not
+  # the one that npm has.
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'{{ if .PathFilter }} && {{ .PublishCondition }}{{ end }}
     needs: {{ if .PathFilter }}[changes, build]{{ else }}build{{ end }}

@@ -390,7 +390,7 @@ func printTrustCommand(w io.Writer, o initOpts, name string) {
 	fmt.Fprintf(w, "      npm trust github @%s/%s-client \\\n", strings.ToLower(o.owner), name)
 	fmt.Fprintf(w, "        --file %s --repo %s/%s --allow-publish\n",
 		filepath.Base(workflowPath(o)), o.owner, publishRepo(o))
-	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. CI then publishes each new info.version.")
+	fmt.Fprintln(w, "    Use npm 11.15 or later. CI then publishes each new info.version.")
 }
 
 func publishRepo(o initOpts) string {
@@ -683,7 +683,8 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 		fmt.Println("    TypeScript client from the directory where you ran init.")
 		fmt.Printf("      (cd %s/clients/ts && npm ci && npm publish)\n", dir)
 		fmt.Println()
-		fmt.Println("  - Let CI publish later versions of the client.")
+		fmt.Println("  - Let CI publish later versions. Run this no more than 2 days before you merge")
+		fmt.Println("    the first info.version bump. npm drops a trusted publisher unused for 2 days.")
 		printTrustCommand(os.Stdout, o, c.Name)
 		fmt.Println()
 	}

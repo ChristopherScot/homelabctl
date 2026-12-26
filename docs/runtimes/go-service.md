@@ -187,7 +187,8 @@ After a successful build on a push to `main`, the
 [`release` job](../../internal/runtime/templates/go-service/workflow.yaml)
 reads `info.version` with `yq`. It publishes the npm client, then pushes the
 Go tag. It skips whatever is already out, so a re-run or the next merge of
-the service finishes a partial release.
+the service finishes a partial release. Prefer re-running the failed run. A
+later merge tags its own commit, which can differ from the one npm has.
 
 ### Go module tags
 
@@ -200,8 +201,9 @@ own. Consumers can then run
 ### npm packages
 
 The package is public. Sign in to npm with an account that can publish
-under the generated scope. Before the first push to `main`, run this from the
-service directory. CI can't publish a package that doesn't exist yet.
+under the generated scope. Publish the first version by hand, because CI
+can't publish a package that doesn't exist yet. Before the first push to
+`main`, run this from the service directory.
 `npm ci` installs the compiler that the `prepack` script needs.
 
 ```sh
@@ -209,11 +211,17 @@ service directory. CI can't publish a package that doesn't exist yet.
 ```
 
 Keep `clients/ts/node_modules/` out of your commit.
-Configure [trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/)
-for that package. Use npm 11.15 or later for `--allow-publish`. Keep the
-scope lowercase and match the spelling of the GitHub owner and repository.
-The trusted publisher names the service's own workflow file. For a monorepo,
-use `--file myservice.yaml` and name the parent repository in `--repo`.
+
+CI publishes later versions through an npm
+[trusted publisher](https://docs.npmjs.com/trusted-publishers). Create it no
+more than 2 days before you merge the first version bump. npm drops a new
+trusted publisher that publishes nothing within 2 days.
+
+Use npm 11.15 or later. Without `--allow-publish`, npm refuses the release.
+Keep the scope lowercase and match the spelling of the GitHub owner and
+repository. The trusted publisher names the service's own workflow file. For a
+monorepo, use `--file myservice.yaml` and name the parent repository in
+`--repo`.
 
 ```sh
 npm trust github @example/myservice-client \
@@ -223,8 +231,11 @@ npm trust github @example/myservice-client \
 ### Updating an existing repository
 
 `regen` leaves workflows alone. Copy the `release` job over the old `tag`
-job, point the npm trusted publisher at the service's workflow file, and
-delete `publish.yaml` once no service uses it.
+job, and delete `publish.yaml` once no service uses it.
+
+You can't edit a trusted publisher. Create one for the service's workflow file
+no more than 2 days before you merge a version bump, and delete the one for
+`publish.yaml`. If npm refuses a second one, delete the old one first.
 
 ## Deploying
 

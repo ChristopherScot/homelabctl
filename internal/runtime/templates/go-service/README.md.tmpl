@@ -123,19 +123,21 @@ api.WithTransport(otelhttp.NewTransport(http.DefaultTransport))
 Bump `info.version` in `openapi.yml`, run `make regen` and commit the
 result. After the build passes on `main`, CI publishes the npm client and
 pushes the Go tag `{{ if .PathFilter }}{{ .PathFilter }}/{{ end }}v<info.version>`. It skips whatever is already out. If the
-`release` job fails, re-run it or merge the fix.
+`release` job fails, prefer re-running the failed run. A later merge tags its
+own commit, which can differ from the one npm has.
 
-npm needs the package to exist before CI can publish it. Before the first
-push to `main`, sign in to npm with publish access to `@{{ .NPMScope }}`
-and run this from the service directory.
+Publish the first version by hand, because CI can't publish a package that
+doesn't exist yet. Before the first push to `main`, sign in to npm with publish
+access to `@{{ .NPMScope }}` and run this from the service directory.
 
 ```sh
 (cd clients/ts && npm ci && npm publish)
 ```
 
-Then configure [npm trusted publishing](https://docs.npmjs.com/cli/v11/commands/npm-trust/).
-Use npm 11.15 or later for `--allow-publish`. Keep the npm scope
-lowercase and match the spelling of the GitHub owner and repository.
+CI publishes later versions through an npm
+[trusted publisher](https://docs.npmjs.com/trusted-publishers). Create it no
+more than 2 days before you merge the first version bump. npm drops a new
+trusted publisher that publishes nothing within 2 days. Use npm 11.15 or later.
 
 ```sh
 npm trust github {{ .NPMPackage }} \
