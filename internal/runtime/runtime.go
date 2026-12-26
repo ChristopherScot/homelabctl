@@ -237,9 +237,8 @@ type Artifacts struct {
 
 	Workflow string
 
-	// PublishWorkflow uses the shared publish.yaml name because npm trusted
-	// publishing identifies workflows by filename.
-	PublishWorkflow string
+	// PublishesClient marks a workflow that publishes an npm client.
+	PublishesClient bool
 
 	// Deployable tells init to render Kubernetes manifests and Argo CD
 	// parameters.

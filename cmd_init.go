@@ -388,9 +388,9 @@ func workflowPath(o initOpts) string {
 // Lowercase the npm scope but preserve the GitHub owner's spelling for OIDC.
 func printTrustCommand(w io.Writer, o initOpts, name string) {
 	fmt.Fprintf(w, "      npm trust github @%s/%s-client \\\n", strings.ToLower(o.owner), name)
-	fmt.Fprintf(w, "        --file publish.yaml --repo %s/%s --allow-publish\n",
-		o.owner, publishRepo(o))
-	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. Run publish.yaml on a tag that points to the release commit.")
+	fmt.Fprintf(w, "        --file %s --repo %s/%s --allow-publish\n",
+		filepath.Base(workflowPath(o)), o.owner, publishRepo(o))
+	fmt.Fprintln(w, "    Use npm 11.15 or later for --allow-publish. CI then publishes each new info.version.")
 }
 
 func publishRepo(o initOpts) string {
@@ -398,15 +398,6 @@ func publishRepo(o initOpts) string {
 		return o.parentRepo
 	}
 	return o.name
-}
-
-// All services share publish.yaml. Its name must match the trusted publisher
-// configuration.
-func publishWorkflowPath(o initOpts) string {
-	if o.parentRepo != "" {
-		return filepath.ToSlash(filepath.Join("..", "..", ".github", "workflows", "publish.yaml"))
-	}
-	return ".github/workflows/publish.yaml"
 }
 
 // Keep scaffold_test.go replaceable so existing projects can adopt test
@@ -543,9 +534,6 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 	if a.Workflow != "" {
 		scaffolding[workflowPath(o)] = true
 	}
-	if a.PublishWorkflow != "" {
-		scaffolding[publishWorkflowPath(o)] = true
-	}
 	for _, f := range a.Files {
 		if overwritable(f.Path) {
 			scaffolding[f.Path] = true
@@ -637,13 +625,6 @@ func setupLocal(o initOpts, c *config.Config, r runtime.Runtime, dir string) err
 		return err
 	}
 
-	// One publish workflow discovers all clients in a monorepo.
-	if a.PublishWorkflow != "" {
-		if err := put(publishWorkflowPath(o), a.PublishWorkflow); err != nil {
-			return err
-		}
-	}
-
 	// Generate code before resolving its imports.
 	if o.skipTidy {
 	} else if err := run(dir, r.Generate(params), r.Upgrade(), r.Lock(params)); err != nil {
@@ -695,22 +676,26 @@ func printNext(o initOpts, c *config.Config, dir string, arts runtime.Artifacts)
 			}
 			return
 		}
+	}
+	// CI can publish later versions only once the package exists.
+	if arts.PublishesClient {
+		fmt.Println("  - Before the first push to main, sign in to npm and publish the")
+		fmt.Println("    TypeScript client from the directory where you ran init.")
+		fmt.Printf("      (cd %s/clients/ts && npm ci && npm publish)\n", dir)
+		fmt.Println()
+		fmt.Println("  - Let CI publish later versions of the client.")
+		printTrustCommand(os.Stdout, o, c.Name)
+		fmt.Println()
+	}
+	if !o.remoteOnly {
 		fmt.Println("  - Push to main so CI can build and publish the image.")
 	}
 	fmt.Println("  - Request registration with Argo CD from the service directory.")
 	fmt.Println("      homelabctl register")
 	fmt.Println("  - After merging the GitOps pull request, check the rollout.")
 	fmt.Println("      homelabctl status")
-	if arts.PublishWorkflow != "" {
+	if arts.PublishesClient {
 		fmt.Println("  - After editing openapi.yml, run `homelabctl regen`.")
-		fmt.Println()
-		fmt.Println("  - After the first push, sign in to npm and publish the")
-		fmt.Println("    TypeScript client from the directory where you ran init.")
-		fmt.Printf("      (cd %s/clients/ts && npm ci && npm publish)\n", dir)
-		fmt.Println()
-		fmt.Println("  - Check that --repo names the repository with publish.yaml before configuring npm.")
-		printTrustCommand(os.Stdout, o, c.Name)
-		fmt.Println()
 	} else if !isCLI && c.Spec {
 		fmt.Println("  - Keep openapi.yml in sync with your handwritten routes.")
 	} else if !isCLI {

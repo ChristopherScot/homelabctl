@@ -24,6 +24,7 @@ type workflowJob struct {
 	If          string            `yaml:"if"`
 	Concurrency map[string]any    `yaml:"concurrency"`
 	Outputs     map[string]string `yaml:"outputs"`
+	Permissions map[string]string `yaml:"permissions"`
 	Steps       []workflowStep    `yaml:"steps"`
 }
 
