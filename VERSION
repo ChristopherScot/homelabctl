@@ -1,6 +1,6 @@
 v1.22.19
 
-v1.22.19 services generate with oapi-gen v0.1.5, which runs ogen v1.27.0: raise ogen in go.mod to v1.27.0, and take the status in NewError from ogenerrors.ErrorCode, as new scaffolds do, or a bad request becomes a 500
+v1.22.19 services generate with oapi-gen v0.1.5, which runs ogen v1.27.0: raise ogen in go.mod to v1.27.0, and copy NewError from server.go in a new scaffold, or a bad request becomes a 500
 v1.22.18 go-cli, go-tui and go-mobile release jobs push the release tag on the commit they built, so a merge during the job cannot move a release onto a later commit; homelabctl's own release does the same
 v1.22.17 go-service releases its npm client, then its Go tag, from the service's own workflow; publish.yaml is gone, and each npm trusted publisher must name build.yaml, or <name>.yaml in a monorepo
 v1.22.16 monorepo workflows start on every change, and a changes job skips build and test when neither the service nor its SIBLINGS changed, so main can require those checks; only a change in the service's own files publishes; a merge never cancels a build

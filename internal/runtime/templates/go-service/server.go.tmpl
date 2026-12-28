@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -47,10 +48,16 @@ func (service) GetRoot(context.Context) (*api.Identity, error) {
 }
 
 // NewError returns the error text to the caller. Keep secrets and internal
-// details out of it. ogen's own errors have a status, such as 400 for a
-// request that it cannot decode. Any other error is a 500.
+// details out of it. A request that ogen rejects has a status, such as 400 for a
+// malformed body. Any other error is a 500.
 func (service) NewError(_ context.Context, err error) *api.ErrorStatusCode {
-	code := ogenerrors.ErrorCode(err)
+	code := http.StatusInternalServerError
+	// ErrorCode alone also gives 415 when a generated client that a handler
+	// calls gets an unexpected Content-Type.
+	var rejected ogenerrors.Error
+	if errors.As(err, &rejected) {
+		code = ogenerrors.ErrorCode(err)
+	}
 	if code >= http.StatusInternalServerError {
 		slog.Error("request failed", "err", err)
 	}
