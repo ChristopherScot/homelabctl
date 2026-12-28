@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ogen-go/ogen/middleware"
+	"github.com/ogen-go/ogen/ogenerrors"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -46,12 +47,16 @@ func (service) GetRoot(context.Context) (*api.Identity, error) {
 }
 
 // NewError returns the error text to the caller. Keep secrets and internal
-// details out of it.
+// details out of it. ogen's own errors have a status, such as 400 for a
+// request that it cannot decode. Any other error is a 500.
 func (service) NewError(_ context.Context, err error) *api.ErrorStatusCode {
-	slog.Error("handler failed", "err", err)
+	code := ogenerrors.ErrorCode(err)
+	if code >= http.StatusInternalServerError {
+		slog.Error("request failed", "err", err)
+	}
 
 	return &api.ErrorStatusCode{
-		StatusCode: http.StatusInternalServerError,
+		StatusCode: code,
 		Response:   api.Error{Message: err.Error()},
 	}
 }
