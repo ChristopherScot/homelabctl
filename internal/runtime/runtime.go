@@ -72,7 +72,7 @@ func (p Params) HeyAPIVersion() string { return codegen.HeyAPIVersion }
 
 // OapiGenVersion pins go run to the version in go.mod so upstream releases
 // cannot change CI output.
-const OapiGenVersion = "v0.1.4"
+const OapiGenVersion = "v0.1.5"
 
 // OapiGenCommand returns the go run command pinned to [OapiGenVersion].
 func (p Params) OapiGenCommand() string {

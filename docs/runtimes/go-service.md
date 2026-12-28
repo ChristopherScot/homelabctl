@@ -107,6 +107,17 @@ CGO_ENABLED=0 GOOS=linux go build -o bin/app .
 docker build .
 ```
 
+### Moving to v1.22.19
+
+This release moves ogen from v1.24.0 to v1.27.0. `regen` leaves `server.go`
+and the ogen version in `go.mod` alone, so change both when you regenerate:
+
+- Run `go get github.com/ogen-go/ogen@v1.27.0`, or the generated code does not
+  compile.
+- Copy `NewError` from `server.go` in a new scaffold, and keep your own cases.
+  ogen now sends it the requests that it cannot decode, and a fixed 500 hides
+  a 400.
+
 ## Starting without a spec
 
 ```sh
